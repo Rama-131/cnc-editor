@@ -15,10 +15,13 @@ public record Segment(Point3 From, Point3 To, bool Rapid, int Line, string? Orig
 {
     public int Motion { get; init; } = Rapid ? 0 : 1;
     public string? Action { get; init; }
+    public int ToolNumber { get; init; }
+    public bool MaterialRemovalKnown { get; init; } = true;
 }
 public record SimulationStep(string Kind, int Line, string? Origin, Point3? WorkShift, double? SpindleLimit, Point3 Position, int SegmentCount, string? Action = null)
 {
     public bool PositionKnown { get; init; } = true;
+    public int ToolNumber { get; init; }
 }
 public record Issue(int Line, string Message);
 public class SimulationResult

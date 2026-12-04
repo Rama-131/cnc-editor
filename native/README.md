@@ -6,9 +6,11 @@ Applicazione nativa in C#/.NET 10 e WPF, con editor AvalonEdit e porte COM gesti
 
 La versione EXE 0.2.2 non è firmata. Su Windows 11 con **Controllo intelligente delle app** attivo, Windows può impedirne completamente l'avvio. Anche lo ZIP contiene un eseguibile non firmato: non costituisce una soluzione al blocco.
 
-Le versioni di prova successive vengono pubblicate solo con un incremento esplicito della versione o una richiesta manuale; restano non firmate e non risolvono il blocco. L’aggiornamento corrente è [Rama Edit 0.2.39](https://github.com/Rama-131/cnc-editor/releases/tag/windows-v0.2.39). Per l'autore privato in Italia è predisposto il [percorso Microsoft Store](store/README.md): serve ancora registrare e verificare l'autore, ottenere l'identità dell'app e completare la certificazione Microsoft. Il pacchetto di sola verifica tecnica non è installabile e non risolve il problema. Nel frattempo rimane disponibile la versione web.
+Le versioni di prova successive vengono pubblicate solo con un incremento esplicito della versione o una richiesta manuale; restano non firmate e non risolvono il blocco. L’aggiornamento corrente è [Rama Edit 0.2.40](https://github.com/Rama-131/cnc-editor/releases/tag/windows-v0.2.40). Per l'autore privato in Italia è predisposto il [percorso Microsoft Store](store/README.md): serve ancora registrare e verificare l'autore, ottenere l'identità dell'app e completare la certificazione Microsoft. Il pacchetto di sola verifica tecnica non è installabile e non risolve il problema. Nel frattempo rimane disponibile la versione web.
 
 ## Funzioni
+
+- Simulazione fresatrice ampliata con **Grezzo e utensili**: blocco rettangolare, posizione rispetto allo zero, utensili T con diametro e lunghezza reali, fresa piana, sferica e punta. **Pezzo lavorato** mostra la rimozione progressiva del materiale in 3D o XY, con riavvolgimento, percorso sovrapponibile, origini configurabili e impostazioni conservate per ogni scheda. Calcolo in background cancellabile e percorso grafico memorizzato. G28/G30/G53 non bloccano la fresatrice; riconosciuti G43/G44 H, cicli di foratura comuni e sottoprogrammi locali M98/M99. [Formati e limiti fresatrice](MILLING.md).
 
 - Pulsante Colori con pallino multicolore sfumato, bordo chiaro e riflesso delicato.
 
@@ -58,7 +60,7 @@ Dal primo avvio della versione 0.2.6 viene applicata la nuova palette ISO. L’e
 
 Le impostazioni modificate nel browser non sono accessibili automaticamente all'app nativa. Le sette macchine di partenza sono incluse; i cambi successivi si impostano nel configuratore nativo o si importano da un JSON con lo schema machines della versione web.
 
-L'anteprima rappresenta percorsi geometrici: non esegue rimozione del materiale, verifiche di collisione o interpretazione completa di macro, sottoprogrammi e cicli specifici del controllo. L'invio conferma la scrittura sulla porta e non la ricezione effettiva sulla CNC.
+L'anteprima tornio rappresenta percorsi geometrici. La fresatrice offre anche asportazione con utensili verticali su una griglia di altezze: dimensioni utensile e grezzo devono essere configurate. Non sono rappresentati sottosquadri, portautensili, attrezzature o collisioni complete della macchina. G41/G42 mostrano il profilo nominale e sospendono l'asportazione nei tratti compensati. Macro, assi rotativi e cicli specifici non implementati interrompono l'anteprima con indicazione esplicita della riga e del risultato parziale. L'invio conferma la scrittura sulla porta e non la ricezione effettiva sulla CNC.
 
 ## Compilazione e verifiche
 

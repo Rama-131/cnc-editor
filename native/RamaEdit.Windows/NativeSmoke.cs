@@ -92,6 +92,7 @@ public static class NativeSmoke
             await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
 
             Check(w.Foreground is SolidColorBrush ink && ink.Color.R > 150 && w.Background is SolidColorBrush background && background.Color.R < 50, "Contrasto del tema scuro nella finestra principale");
+            await w.WaitForSimulationAsync();
             Check(w.CurrentSimulation.Complete && w.CurrentSimulation.Segments.Count > 10, "Simulazione fresatura iniziale");
             await w.CloseDocument(w.Documents[0]);
             Check(w.Documents.Count == 0 && w.Editor.IsReadOnly, "Chiusura di tutte le schede");
@@ -108,7 +109,7 @@ public static class NativeSmoke
             var redo = NamedButton(w, "Ripristina")!;
             await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Check(!undo.IsEnabled && !redo.IsEnabled, "Annulla e Ripristina disabilitati sul nuovo file senza cronologia");
-            w.NewDocument(); w.Editor.Document.Insert(0, "G1 X12\nM30"); w.RebuildSimulation(); Check(w.Documents.Count == 2 && w.CurrentSimulation.Segments[^1].To.X == 12, "Schede e aggiornamento simulazione");
+            w.NewDocument(); w.Editor.Document.Insert(0, "G1 X12\nM30"); w.RebuildSimulation(); await w.WaitForSimulationAsync(); Check(w.Documents.Count == 2 && w.CurrentSimulation.Segments[^1].To.X == 12, "Schede e aggiornamento simulazione");
             await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Check(undo.IsEnabled && !redo.IsEnabled, "Una modifica abilita Annulla e lascia Ripristina disabilitato");
             undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -135,6 +136,7 @@ public static class NativeSmoke
             try
             {
                 File.WriteAllText(path, Storage.Resource<Dictionary<string, string>>("samples")["fanuc"]); w.OpenPath(path); var doc = w.Documents[^1]; w.SetMachineType("lathe"); w.RebuildSimulation();
+                await w.WaitForSimulationAsync();
                 Check(w.CurrentSimulation.Complete && w.CurrentSimulation.Steps.Any(s => s.Action?.Contains("G70") == true), "Programma reale Fanuc G71 e G70");
                 Shot(w, "scrittura-simulazione");
                 w.Navigate("send"); await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
@@ -159,6 +161,7 @@ public static class NativeSmoke
                     Shot(bigliaWindow, "ricezione-biglia");
                     int beforeReception = bigliaWindow.Documents.Count; string clean = bigliaWindow.Editor.Text;
                     bigliaWindow.CompleteReception("Ricezione terminata per inattività.");
+                    await bigliaWindow.WaitForSimulationAsync();
                     await bigliaWindow.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     var incoming = bigliaWindow.Documents[^1];
                     Check(bigliaWindow.Documents.Count == beforeReception + 1 && incoming.Model.Dirty && incoming.Model.Path is null && incoming.Model.Machine == "lathe" && bigliaWindow.CurrentSimulation.Complete && bigliaWindow.Editor.Document == incoming.Text && !bigliaWindow.Editor.IsReadOnly && incoming.Text.Text == clean && VisibleButton(bigliaWindow, "ricevuto.txt ●"), "Fine ricezione: nuova scheda attiva modificabile, Tornio, nome TXT e programma ancora da salvare");
@@ -184,6 +187,7 @@ public static class NativeSmoke
                         fanucWindow.Documents[^1].Model.Name = example.Name;
                         fanucWindow.SetMachineType(example.System == "A" ? "lathe" : "lathe-iso");
                         fanucWindow.Editor.Text = example.Text; fanucWindow.RebuildSimulation();
+                        await fanucWindow.WaitForSimulationAsync();
                         await fanucWindow.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                         Check(fanucWindow.CurrentSimulation.Complete && fanucWindow.CurrentSimulation.Segments.Count > 0 && fanucWindow.Documents[^1].Model.LatheSystem == example.System && VisibleButton(fanucWindow, "Dettagli"), "Simulazione Fanuc Windows: " + example.Name);
                         if (example.Name.Contains("g71_interno"))
@@ -226,11 +230,13 @@ public static class NativeSmoke
                 await TransmissionSmoke.Run(w, Check, Shot);
                 await RecentFilesSmoke.Run(w, Check, Shot);
                 await EditorContextMenuSmoke.Run(Check, Shot);
+                await MillingSmoke.Run(Check, Shot);
                 string largePath = Path.Combine(folder, "programma-grande.txt");
                 string largeText = "%\r\nO9000\r\n(COMMENTO)\r\nG0 X0 Y0 Z5\r\nG1 X1 F100\r\nX2\r\n" + string.Concat(Enumerable.Repeat("(DATI DEL PROGRAMMA CNC)\r\n", 130000)) + "G0 Z10\r\nM30\r\n%\r\n";
                 File.WriteAllText(largePath, largeText, new System.Text.UTF8Encoding(false));
                 Check(new FileInfo(largePath).Length > 2 * 1024 * 1024, "Prova con file reale oltre 2 MB");
                 w.Navigate("workspace"); w.OpenPath(largePath);
+                await w.WaitForSimulationAsync();
                 await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 Check(w.Editor.Text == largeText && !w.Editor.IsReadOnly && w.CurrentSimulation.Complete && w.CurrentSimulation.Segments.Count >= 3, "File oltre 2 MB aperto integralmente, modificabile e con simulazione attiva");
                 Check(LineHasColor(w.Editor, 3, "#60F340") && LineHasColor(w.Editor, 4, "#FFB347") && LineHasColor(w.Editor, 5, "#B38CFF") && LineHasColor(w.Editor, 6, "#B38CFF"), "File grande: commenti, rapidi, lavorazione e quote modali mantengono i colori personalizzati");
@@ -246,8 +252,10 @@ public static class NativeSmoke
                 Check(LineHasColor(w.Editor, 3, "#60F340") && LineHasColor(w.Editor, 4, "#FFB347"), "Il cambio rapido di pagina conserva i colori del programma grande");
                 w.Editor.Document.Replace(largeText.IndexOf("G1 X1", StringComparison.Ordinal), 5, "G1 X3");
                 w.RebuildSimulation();
+                await w.WaitForSimulationAsync();
                 Check(!ReferenceEquals(previousSimulation, w.CurrentSimulation) && w.CurrentSimulation.Segments.Any(s => s.To.X == 3), "Le modifiche continuano ad aggiornare realmente la simulazione");
                 w.Editor.Undo(); w.RebuildSimulation();
+                await w.WaitForSimulationAsync();
                 Check(w.Editor.Text == largeText && !w.CurrentSimulation.Segments.Any(s => s.To.X == 3), "Annulla aggiorna la simulazione dopo il cambio pagina");
                 w.Editor.Document.Insert(largeText.Length, "(FINE)\r\n");
                 NamedButton(w, "Salva")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

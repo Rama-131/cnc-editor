@@ -5,8 +5,9 @@ namespace RamaEdit.Core;
 
 public static class Simulator
 {
-    public static SimulationResult Simulate(string source, string machine = "mill", bool diameter = true, string latheSystem = "A")
+    public static SimulationResult Simulate(string source, string machine = "mill", bool diameter = true, string latheSystem = "A", MillingSetup? millingSetup = null, CancellationToken cancellationToken = default)
     {
+        if (machine == "mill") return MillingSimulator.Simulate(source, millingSetup, cancellationToken);
         var r = new SimulationResult(); var pos = new Point3(); bool absolute = true, hasPosition = false, ended = false;
         if (machine == "lathe" && latheSystem is not ("A" or "B")) { r.Issues.Add(new(1, "Sistema di codici tornio non valido: scegliere Fanuc A oppure ISO G90/G91.")); return r; }
         var fanuc = new FanucCycles(); var profileHeaders = new Dictionary<int, Dictionary<string, double>>();
@@ -17,6 +18,7 @@ public static class Simulator
         void State(string kind, int line, string? action = null) => r.Steps.Add(new(kind, line, origin, shift, spindleLimit, pos, r.Segments.Count, action) { PositionKnown = unknownAxes.Count == 0 });
         void Add(Point3 target, bool rapid, int line, string? action = null, int moveMotion = 1)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!target.Valid || r.Segments.Count >= 100000) throw new CycleException(line, "coordinate geometriche o numero di segmenti fuori limite.", "Movimento");
             r.Distance += pos.Distance(target); r.Segments.Add(new(pos, target, rapid, line, origin, shift) { Motion = rapid ? 0 : moveMotion, Action = action }); pos = target; hasPosition = true; State("motion", line, action);
         }
@@ -25,6 +27,7 @@ public static class Simulator
         if (machine == "lathe" && Regex.IsMatch(string.Join("\n", visibleLines), @"G\s*0*(?:41|42)(?![\d.])")) r.Notes.Add("G41/G42: visualizzato il profilo programmato. Raggio/orientamento della punta e compensazione reale non applicati.");
         for (int n = 0; n < lines.Length; n++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
             int line = n + 1; string text = visibleLines[n].Trim().ToUpperInvariant();

@@ -67,6 +67,13 @@ public class MainWindow : Window
     internal IReadOnlyList<string> RecentFilePaths => recentFiles;
     readonly RecentFilesPopup recentMenu = new();
     readonly Dictionary<string, Button> navigationButtons = new();
+    readonly CheckBox stockToggle = new() { Content = "Pezzo lavorato" }, pathToggle = new() { Content = "Percorso", IsChecked = true }, cutterToggle = new() { Content = "Utensile", IsChecked = true };
+    readonly TextBlock stockStatus = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSteelBlue, FontSize = 11, Margin = new(10, 4, 10, 4) };
+    readonly DispatcherTimer stockRefresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    Button millingSetupButton = null!;
+    CancellationTokenSource? simulationCancellation, stockCancellation;
+    Task rebuildTask = Task.CompletedTask, stockTask = Task.CompletedTask;
+    int simulationRevision, stockRevision, wantedStockSegments = -1;
     public MainWindow(bool testMode = false)
     {
         Style = (Style)Application.Current.FindResource(typeof(Window));
@@ -158,7 +165,7 @@ public class MainWindow : Window
         tabScroll.IsVisibleChanged += (_, _) => AlignNavigation(); Loaded += (_, _) => AlignNavigation();
         Editor.Options.EnableHyperlinks = false; Editor.Options.EnableEmailHyperlinks = false; Editor.Options.ConvertTabsToSpaces = true;
         Editor.ContextMenu = EditorContextMenu.Create(Editor);
-        Editor.TextChanged += (_, _) => { if (syncing || page == "receive" || active is null) return; active.Model.Dirty = true; RefreshTabs(); debounce.Stop(); debounce.Start(); Status(); };
+        Editor.TextChanged += (_, _) => { if (syncing || page == "receive" || active is null) return; simulationCancellation?.Cancel(); CancelStock(); active.Model.Dirty = true; RefreshTabs(); debounce.Stop(); debounce.Start(); simulationStatus.Text = "Programma modificato · aggiornamento simulazione…"; Status(); };
         Editor.TextArea.Caret.PositionChanged += (_, _) => Status();
         Editor.MouseHover += Hover; Editor.MouseHoverStopped += (_, _) => { if (Editor.ToolTip is ToolTip t) t.IsOpen = false; };
         machineSelect.SelectionChanged += (_, _) => { if (serial is null) { var m = SelectedMachine; portSelect.Text = m?.PortName ?? ""; } };
@@ -166,11 +173,13 @@ public class MainWindow : Window
         diameter.SelectionChanged += (_, _) => { if (!syncing && active is not null) { active.Model.Diameter = diameter.SelectedIndex == 0; RebuildSimulation(); } };
         debounce.Tick += (_, _) => { debounce.Stop(); RebuildSimulation(); };
         autosave.Tick += (_, _) => Persist(); playback.Tick += (_, _) => Tick();
+        stockRefresh.Tick += (_, _) => { if (stockTask.IsCompleted) { stockRefresh.Stop(); stockTask = ComputeStockAsync(); } };
         receivedRefresh.Tick += (_, _) => { if (Interlocked.Exchange(ref receivedPending, 0) == 1) RenderReceived(); }; receivedRefresh.Start();
         PreviewKeyDown += HandleKey;
         DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) foreach (var path in paths) try { OpenPath(path); } catch (Exception ex) { Error(ex.Message); } };
         Closing += OnClosing;
+        Closed += (_, _) => { simulationCancellation?.Cancel(); CancelStock(); debounce.Stop(); playback.Stop(); };
         LoadState(); machineSelect.ItemsSource = machines; machineSelect.SelectedItem = machines.FirstOrDefault(m => m.Id == restoredMachineId) ?? machines.FirstOrDefault(); RefreshPorts();
         if (documents.Count == 0) AddDocument(new() { Name = "nuovo_programma.txt", Text = Storage.Resource<Dictionary<string, string>>("samples")["mill"] });
         else Activate(documents[Math.Clamp(restoredIndex, 0, documents.Count - 1)]);
@@ -281,7 +290,7 @@ public class MainWindow : Window
     {
         if (!await ConfirmDocument(d)) return false;
         int index = documents.IndexOf(d); documents.Remove(d);
-        if (active == d) { active = null; if (documents.Count > 0) Activate(documents[Math.Min(index, documents.Count - 1)]); else { syncing = true; Editor.Document = new(); syncing = false; CurrentSimulation = new(); Preview.Result = CurrentSimulation; } }
+        if (active == d) { active = null; if (documents.Count > 0) Activate(documents[Math.Min(index, documents.Count - 1)]); else { simulationCancellation?.Cancel(); CancelStock(); syncing = true; Editor.Document = new(); syncing = false; CurrentSimulation = new(); Preview.Result = CurrentSimulation; } }
         RefreshTabs(); ApplyPage(); Persist(); return true;
     }
     async Task<bool> ConfirmDocument(NativeDocument d)
@@ -743,14 +752,21 @@ public class MainWindow : Window
     void BuildSimulation()
     {
         simulationPanel.Background = new SolidColorBrush(Color.FromRgb(24, 34, 44));
-        var head = new DockPanel(); var info = B("Dettagli", SimulationDetails); info.FontSize = 11; info.MinHeight = 26; info.Padding = new(7, 3, 7, 3); DockPanel.SetDock(info, Dock.Right); head.Children.Add(info); head.Children.Add(new TextBlock { Text = "⌖  Simulazione percorso", Margin = new(10, 8, 10, 5), FontWeight = FontWeights.SemiBold }); DockPanel.SetDock(head, Dock.Top); simulationPanel.Children.Add(head);
+        var head = new WrapPanel(); head.Children.Add(new TextBlock { Text = "⌖  Simulazione", Margin = new(10, 8, 10, 5), FontWeight = FontWeights.SemiBold });
+        millingSetupButton = B("Grezzo e utensili", ConfigureMilling); head.Children.Add(millingSetupButton);
+        var info = B("Dettagli", SimulationDetails); info.FontSize = 11; info.MinHeight = 26; info.Padding = new(7, 3, 7, 3); head.Children.Add(info); DockPanel.SetDock(head, Dock.Top); simulationPanel.Children.Add(head);
         machineType.ToolTip = "Fanuc A: G90/G92/G94 sono cicli. G90/91: quote assolute/incrementali, cicli G77/G78/G79.";
         var controls = new WrapPanel(); controls.Children.Add(machineType); controls.Children.Add(diameter); controls.Children.Add(viewSelect); controls.Children.Add(B("−", () => Preview.Zoom(1 / 1.2))); controls.Children.Add(B("+", () => Preview.Zoom(1.2))); controls.Children.Add(B("Centra", Preview.Reset)); controls.Children.Add(rapids);
         DockPanel.SetDock(controls, Dock.Top); simulationPanel.Children.Add(controls);
+        var materialControls = new WrapPanel(); materialControls.Children.Add(stockToggle); materialControls.Children.Add(pathToggle); materialControls.Children.Add(cutterToggle); DockPanel.SetDock(materialControls, Dock.Top); simulationPanel.Children.Add(materialControls);
+        stockToggle.Click += (_, _) => { if (syncing || active is null) return; if (stockToggle.IsChecked == true && active.Model.Milling.Tools.Count == 0) { stockToggle.IsChecked = false; ConfigureMilling(); return; } active.Model.Milling.ShowStock = stockToggle.IsChecked == true; Preview.MillingSetup = active.Model.Milling; CancelStock(); RequestStock(); Preview.Reset(); Persist(); };
+        pathToggle.Click += (_, _) => { Preview.ShowToolpath = pathToggle.IsChecked == true; Preview.InvalidateVisual(); };
+        cutterToggle.Click += (_, _) => { Preview.ShowTool = cutterToggle.IsChecked == true; Preview.InvalidateVisual(); };
         viewSelect.SelectionChanged += (_, _) => { Preview.View = viewSelect.SelectedItem?.ToString() ?? "3D"; if (!syncing && active is not null) active.View = Preview.View; Preview.Reset(); };
         rapids.Checked += (_, _) => { Preview.ShowRapids = true; Preview.InvalidateVisual(); }; rapids.Unchecked += (_, _) => { Preview.ShowRapids = false; Preview.InvalidateVisual(); };
         var bottom = new DockPanel(); DockPanel.SetDock(bottom, Dock.Bottom); simulationPanel.Children.Add(bottom);
         DockPanel.SetDock(simulationStatus, Dock.Bottom); bottom.Children.Add(simulationStatus); DockPanel.SetDock(coordinateText, Dock.Bottom); bottom.Children.Add(coordinateText);
+        DockPanel.SetDock(stockStatus, Dock.Bottom); bottom.Children.Add(stockStatus);
         var playbackGrid = new Grid { Margin = new(5) }; playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new()); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         playButton = B("▶", TogglePlay); playbackGrid.Children.Add(playButton); Grid.SetColumn(timeline, 1); playbackGrid.Children.Add(timeline); var reset = B("↺", () => { Pause(); timeline.Value = 0; }); Grid.SetColumn(reset, 2); playbackGrid.Children.Add(reset); Grid.SetColumn(speed, 3); playbackGrid.Children.Add(speed); bottom.Children.Add(playbackGrid);
         timeline.ValueChanged += (_, _) => DrawStep(); simulationPanel.Children.Add(Preview);
@@ -758,23 +774,99 @@ public class MainWindow : Window
     public void SetMachineType(string machine) => machineType.SelectedIndex = machine == "lathe-iso" ? 2 : machine == "lathe" ? 1 : 0;
     public void RebuildSimulation()
     {
-        Pause(); if (active is null) return;
+        debounce.Stop(); rebuildTask = RebuildSimulationAsync();
+    }
+    async Task RebuildSimulationAsync()
+    {
+        Pause(); simulationCancellation?.Cancel(); CancelStock(); int revision = ++simulationRevision;
+        if (active is null) return;
+        var doc = active; string source = doc.Text.Text;
+        var cancellation = new CancellationTokenSource(); simulationCancellation = cancellation;
         colorizer.Machine = active.Model.Machine; colorizer.LatheSystem = active.Model.LatheSystem; colorizer.Invalidate(); Editor.TextArea.TextView.Redraw();
-        CurrentSimulation = Simulator.Simulate(active.Text.Text, active.Model.Machine, active.Model.Diameter, active.Model.LatheSystem); cumulative = new double[CurrentSimulation.Segments.Count + 1]; for (int i = 0; i < CurrentSimulation.Segments.Count; i++) cumulative[i + 1] = cumulative[i] + CurrentSimulation.Segments[i].From.Distance(CurrentSimulation.Segments[i].To); Preview.Result = CurrentSimulation;
+        bool mill = doc.Model.Machine == "mill"; doc.Model.Milling ??= new();
+        var setup = Storage.Clone(doc.Model.Milling); string machine = doc.Model.Machine, system = doc.Model.LatheSystem; bool isDiameter = doc.Model.Diameter;
+        millingSetupButton.Visibility = stockToggle.Visibility = pathToggle.Visibility = cutterToggle.Visibility = mill ? Visibility.Visible : Visibility.Collapsed; diameter.Visibility = mill ? Visibility.Collapsed : Visibility.Visible;
+        syncing = true; stockToggle.IsChecked = mill && setup.ShowStock; syncing = false;
+        Preview.MillingSetup = mill ? setup : null;
+        simulationStatus.Text = "Calcolo della simulazione…"; simulationStatus.Foreground = Brushes.LightSteelBlue; playButton.IsEnabled = false;
+        CurrentSimulation = new(); Preview.Result = CurrentSimulation; cumulative = []; coordinateText.Inlines.Clear(); timeline.Maximum = 0;
+        try
+        {
+            var calculated = await Task.Run(() => Simulator.Simulate(source, machine, isDiameter, system, setup, cancellation.Token), cancellation.Token);
+            if (cancellation.IsCancellationRequested || revision != simulationRevision || active != doc) return;
+            CurrentSimulation = calculated;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) { if (revision == simulationRevision && active == doc) { simulationStatus.Text = "Simulazione non completata: " + ex.Message; simulationStatus.Foreground = Brushes.Orange; } return; }
+        finally { if (simulationCancellation == cancellation) simulationCancellation = null; cancellation.Dispose(); }
+        cumulative = new double[CurrentSimulation.Segments.Count + 1]; for (int i = 0; i < CurrentSimulation.Segments.Count; i++) cumulative[i + 1] = cumulative[i] + CurrentSimulation.Segments[i].From.Distance(CurrentSimulation.Segments[i].To); Preview.Result = CurrentSimulation;
         syncing = true; timeline.Maximum = Math.Max(0, CurrentSimulation.Steps.Count - 1); timeline.Value = timeline.Maximum; syncing = false;
+        playButton.IsEnabled = CurrentSimulation.Steps.Count > 0;
         simulationStatus.Foreground = CurrentSimulation.Complete && CurrentSimulation.OmittedMoves == 0 ? Brushes.MediumAquamarine : Brushes.Orange;
         simulationStatus.Text = CurrentSimulation.Complete ? $"Anteprima geometrica · {CurrentSimulation.Segments.Count} segmenti" : $"Anteprima parziale · riga {CurrentSimulation.Issues[0].Line}\n{CurrentSimulation.Issues[0].Message}";
         if (CurrentSimulation.OmittedMoves > 0) simulationStatus.Text += $"\n{CurrentSimulation.OmittedMoves} tratti macchina omessi: coordinate di riferimento non definite.";
         if (CurrentSimulation.Notes.Count > 0) simulationStatus.Text += $"\n{CurrentSimulation.Notes.Count} note: pulsante Dettagli.";
-        simulationStatus.Text += "\nGeometria programmata · Nessuna verifica di collisione o asportazione.";
+        simulationStatus.Text += mill ? "\nPercorso utensile · imposta Grezzo e utensili per vedere il pezzo." : "\nGeometria programmata · Nessuna verifica di collisione o asportazione.";
         DrawStep();
+    }
+    internal async Task WaitForSimulationAsync()
+    {
+        Task observed; do { observed = rebuildTask; await observed; } while (observed != rebuildTask);
+        stockRefresh.Stop();
+        if (!stockTask.IsCompleted) await stockTask;
+        if (wantedStockSegments >= 0 && Preview.Stock?.SegmentCount != wantedStockSegments) { stockTask = ComputeStockAsync(); await stockTask; }
+    }
+    void ConfigureMilling()
+    {
+        if (active is null || active.Model.Machine != "mill") return;
+        new MillingSetupWindow(active.Model.Milling, active.Text.Text, CurrentSimulation, ApplyMillingSetup) { Owner = this }.ShowDialog();
+    }
+    internal void ApplyMillingSetup(MillingSetup setup)
+    {
+        if (active is null) return; setup.Validate(); active.Model.Milling = Storage.Clone(setup); Persist(); RebuildSimulation();
+    }
+    void CancelStock()
+    {
+        stockRevision++; stockCancellation?.Cancel(); stockRefresh.Stop(); wantedStockSegments = -1;
+        Preview.Stock = null; stockStatus.Text = "";
+    }
+    void RequestStock()
+    {
+        if (active?.Model.Machine != "mill" || active.Model.Milling.ShowStock != true) return;
+        int nextCount = CurrentStep()?.SegmentCount ?? CurrentSimulation.Segments.Count;
+        bool rewound = nextCount < wantedStockSegments;
+        wantedStockSegments = nextCount;
+        if (Preview.Stock?.SegmentCount == wantedStockSegments) return;
+        if (rewound || Preview.Stock is { } previous && wantedStockSegments < previous.SegmentCount) { stockRevision++; stockCancellation?.Cancel(); Preview.Stock = null; }
+        stockStatus.Text = "Aggiornamento del pezzo lavorato…";
+        if (!stockRefresh.IsEnabled) stockRefresh.Start();
+    }
+    async Task ComputeStockAsync()
+    {
+        if (active?.Model.Machine != "mill" || !active.Model.Milling.ShowStock || wantedStockSegments < 0) return;
+        var result = CurrentSimulation; var setup = Storage.Clone(active.Model.Milling); int count = wantedStockSegments, revision = stockRevision;
+        var cancellation = new CancellationTokenSource(); stockCancellation = cancellation;
+        try
+        {
+            var snapshot = await Task.Run(() => new MillingStockSimulator(setup).Simulate(result, count, cancellation.Token), cancellation.Token);
+            if (cancellation.IsCancellationRequested || revision != stockRevision || !ReferenceEquals(result, CurrentSimulation) || count > wantedStockSegments) return;
+            Preview.Stock = snapshot;
+            stockStatus.Foreground = snapshot.Complete ? Brushes.LightSteelBlue : Brushes.Orange;
+            stockStatus.Text = $"Materiale asportato ≈ {snapshot.RemovedVolume / 1000:0.###} cm³ · superficie a celle {snapshot.CellWidth:0.##} × {snapshot.CellDepth:0.##} mm";
+            if (snapshot.Warnings.Count > 0) stockStatus.Text += "\n" + string.Join("\n", snapshot.Warnings.Take(3));
+            if (!result.Complete) stockStatus.Text += "\nPezzo parziale: il programma contiene istruzioni non simulate.";
+            if (count != wantedStockSegments) { stockStatus.Text += "\nAggiornamento in corso…"; stockRefresh.Start(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (revision == stockRevision) { stockStatus.Foreground = Brushes.Orange; stockStatus.Text = "Pezzo non calcolato: " + ex.Message; } }
+        finally { if (stockCancellation == cancellation) stockCancellation = null; cancellation.Dispose(); }
     }
     void SimulationDetails()
     {
         if (active is null) return;
         var rows = new List<string> { "SIMULAZIONE · " + active.Model.Name, "", active.Model.Machine == "lathe" ? (active.Model.LatheSystem == "A" ? "Fanuc A: G90/G92/G94 cicli" : "ISO G90/G91: quote assolute/incrementali; G77/G78/G79 cicli") : "Fresatrice", "" };
         rows.AddRange(CurrentSimulation.Issues.Select(i => $"Riga {i.Line}: {i.Message}"));
-        rows.AddRange(CurrentSimulation.Notes); rows.Add(""); rows.Add("CODICI G PRESENTI NEL PROGRAMMA");
+        rows.AddRange(CurrentSimulation.Notes); if (Preview.Stock is { } stock) rows.AddRange(stock.Warnings); rows.Add(""); rows.Add("CODICI G PRESENTI NEL PROGRAMMA");
         foreach (var word in CoreTools.Words(active.Text.Text).Where(w => w.Letter == "G").DistinctBy(w => w.Value).OrderBy(w => w.Value))
         {
             var help = CoreTools.CodeInfo("G" + word.Raw.TrimStart('+'), active.Model.Machine, active.Model.LatheSystem);
@@ -797,6 +889,7 @@ public class MainWindow : Window
         coordinateText.Inlines.Add(new Run($"\nPercorso {(step is not null && step.SegmentCount < cumulative.Length ? cumulative[step.SegmentCount] : CurrentSimulation.Distance):0.0} mm" + (step?.Action is string action ? " · " + action : "")) { FontSize = 13, Foreground = Brushes.LightSteelBlue });
 
         execution.Line = page == "workspace" && simulationVisible ? step?.Line ?? 0 : 0;
+        RequestStock();
         Editor.TextArea.TextView.InvalidateLayer(ICSharpCode.AvalonEdit.Rendering.KnownLayer.Background);
         if (playing && follow.IsChecked == true && step is not null) Editor.ScrollToLine(step.Line);
     }
