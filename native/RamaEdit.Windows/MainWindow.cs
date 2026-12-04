@@ -71,6 +71,8 @@ public class MainWindow : Window
     readonly TextBlock stockStatus = new() { TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 16, Foreground = Brushes.LightSteelBlue, FontSize = 11, Margin = new(10, 2, 10, 2) };
     readonly DispatcherTimer stockRefresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     Button millingSetupButton = null!;
+    Button expandSimulationButton = null!;
+    bool simulationExpanded;
     CancellationTokenSource? simulationCancellation, stockCancellation;
     Task rebuildTask = Task.CompletedTask, stockTask = Task.CompletedTask;
     int simulationRevision, stockRevision, wantedStockSegments = -1;
@@ -434,7 +436,11 @@ public class MainWindow : Window
         bool rx = page == "receive", sim = page == "workspace" && simulationVisible && active is not null;
         Editor.IsReadOnly = rx || active is null; editTools.Visibility = rx || active is null ? Visibility.Collapsed : Visibility.Visible; extraTools.Visibility = page == "workspace" && active is not null ? Visibility.Visible : Visibility.Collapsed;
         transferTools.Visibility = page == "workspace" ? Visibility.Collapsed : Visibility.Visible; tabScroll.Visibility = rx ? Visibility.Collapsed : Visibility.Visible; receiveHeader.Visibility = rx ? Visibility.Visible : Visibility.Collapsed;
-        simulationPanel.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; body.ColumnDefinitions[1].Width = sim ? new(1, GridUnitType.Star) : new(0); body.ColumnDefinitions[0].Width = new(1, GridUnitType.Star);
+        bool expanded = sim && simulationExpanded;
+        toolbarScroll.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        simulationPanel.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; body.ColumnDefinitions[1].Width = sim ? new(1, GridUnitType.Star) : new(0); body.ColumnDefinitions[0].Width = expanded ? new(0) : new(1, GridUnitType.Star);
+        editorPanel.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        expandSimulationButton.Content = expanded ? "Affianca" : "Espandi"; AutomationProperties.SetName(expandSimulationButton, expanded ? "Affianca simulazione" : "Espandi simulazione");
         previewButton.Content = new TextBlock { Text = "◫\n" + (simulationVisible ? "Nascondi simulazione" : "Mostra simulazione"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
         if (rx || page != "workspace") findPanel.Visibility = Visibility.Collapsed;
         transmissionPanel.Visibility = page == "send" && transmissionPanel.HasTransmission ? Visibility.Visible : Visibility.Collapsed;
@@ -755,6 +761,8 @@ public class MainWindow : Window
         var head = new WrapPanel(); head.Children.Add(new TextBlock { Text = "⌖  Simulazione", Margin = new(10, 8, 10, 5), FontWeight = FontWeights.SemiBold });
         millingSetupButton = B("Grezzo e utensili", ConfigureMilling); head.Children.Add(millingSetupButton);
         var info = B("Dettagli", SimulationDetails); info.FontSize = 11; info.MinHeight = 26; info.Padding = new(7, 3, 7, 3); head.Children.Add(info); DockPanel.SetDock(head, Dock.Top); simulationPanel.Children.Add(head);
+        expandSimulationButton = B("Espandi", () => { simulationExpanded = !simulationExpanded; ApplyPage(); }); expandSimulationButton.ToolTip = "Ingrandisci il pezzo oppure affianca programma e simulazione"; head.Children.Add(expandSimulationButton);
+        var initialView = B("↻", () => { viewSelect.SelectedItem = "3D"; Preview.ResetOrientation(); }); initialView.ToolTip = "Ripristina la vista 3D iniziale"; AutomationProperties.SetName(initialView, "Ripristina vista 3D"); head.Children.Add(initialView);
         foreach (var button in head.Children.OfType<Button>()) { button.MinHeight = 28; button.Padding = new(8, 3, 8, 3); button.Margin = new(2); }
         machineType.ToolTip = "Fanuc A: G90/G92/G94 sono cicli. G90/91: quote assolute/incrementali, cicli G77/G78/G79.";
         var controls = new WrapPanel(); controls.Children.Add(machineType); controls.Children.Add(diameter); controls.Children.Add(viewSelect); controls.Children.Add(B("−", () => Preview.Zoom(1 / 1.2))); controls.Children.Add(B("+", () => Preview.Zoom(1.2))); controls.Children.Add(B("Centra", Preview.Reset)); controls.Children.Add(rapids);
@@ -762,8 +770,8 @@ public class MainWindow : Window
         DockPanel.SetDock(controls, Dock.Top); simulationPanel.Children.Add(controls);
         var materialControls = new WrapPanel(); materialControls.Children.Add(stockToggle); materialControls.Children.Add(pathToggle); materialControls.Children.Add(cutterToggle); DockPanel.SetDock(materialControls, Dock.Top); simulationPanel.Children.Add(materialControls);
         foreach (var box in materialControls.Children.OfType<CheckBox>()) box.Margin = new(6, 3, 6, 3);
-        stockToggle.Click += (_, _) => { if (syncing || active is null) return; if (stockToggle.IsChecked == true && active.Model.Milling.Tools.Count == 0) { stockToggle.IsChecked = false; ConfigureMilling(); return; } active.Model.Milling.ShowStock = stockToggle.IsChecked == true; Preview.MillingSetup = active.Model.Milling; CancelStock(); RequestStock(); Preview.Reset(); Persist(); };
-        pathToggle.Click += (_, _) => { Preview.ShowToolpath = pathToggle.IsChecked == true; Preview.InvalidateVisual(); };
+        stockToggle.Click += (_, _) => { if (syncing || active is null) return; if (stockToggle.IsChecked == true && active.Model.Milling.Tools.Count == 0) { stockToggle.IsChecked = false; ConfigureMilling(); return; } active.Model.Milling.ShowStock = stockToggle.IsChecked == true; active.Model.ShowSimulationPath = !active.Model.Milling.ShowStock; pathToggle.IsChecked = active.Model.ShowSimulationPath; Preview.ShowToolpath = pathToggle.IsChecked == true; Preview.MillingSetup = active.Model.Milling; CancelStock(); RequestStock(); Preview.Reset(); Persist(); };
+        pathToggle.Click += (_, _) => { if (active is not null) active.Model.ShowSimulationPath = pathToggle.IsChecked == true; Preview.ShowToolpath = pathToggle.IsChecked == true; Preview.InvalidateVisual(); Persist(); };
         cutterToggle.Click += (_, _) => { Preview.ShowTool = cutterToggle.IsChecked == true; Preview.InvalidateVisual(); };
         viewSelect.SelectionChanged += (_, _) => { Preview.View = viewSelect.SelectedItem?.ToString() ?? "3D"; if (!syncing && active is not null) active.View = Preview.View; Preview.Reset(); };
         rapids.Checked += (_, _) => { Preview.ShowRapids = true; Preview.InvalidateVisual(); }; rapids.Unchecked += (_, _) => { Preview.ShowRapids = false; Preview.InvalidateVisual(); };
@@ -775,6 +783,7 @@ public class MainWindow : Window
         timeline.ValueChanged += (_, _) => DrawStep(); simulationPanel.Children.Add(Preview);
     }
     public void SetMachineType(string machine) => machineType.SelectedIndex = machine == "lathe-iso" ? 2 : machine == "lathe" ? 1 : 0;
+    internal void SetSimulationView(string view) => viewSelect.SelectedItem = view;
     public void RebuildSimulation()
     {
         debounce.Stop(); rebuildTask = RebuildSimulationAsync();
@@ -789,7 +798,8 @@ public class MainWindow : Window
         bool mill = doc.Model.Machine == "mill"; doc.Model.Milling ??= new();
         var setup = Storage.Clone(doc.Model.Milling); string machine = doc.Model.Machine, system = doc.Model.LatheSystem; bool isDiameter = doc.Model.Diameter;
         millingSetupButton.Visibility = stockToggle.Visibility = pathToggle.Visibility = cutterToggle.Visibility = mill ? Visibility.Visible : Visibility.Collapsed; diameter.Visibility = mill ? Visibility.Collapsed : Visibility.Visible;
-        syncing = true; stockToggle.IsChecked = mill && setup.ShowStock; syncing = false;
+        doc.Model.ShowSimulationPath ??= !mill || !setup.ShowStock;
+        syncing = true; stockToggle.IsChecked = mill && setup.ShowStock; pathToggle.IsChecked = doc.Model.ShowSimulationPath; Preview.ShowToolpath = pathToggle.IsChecked == true; syncing = false;
         Preview.MillingSetup = mill ? setup : null;
         simulationStatus.Text = "Calcolo della simulazione…"; simulationStatus.Foreground = Brushes.LightSteelBlue; playButton.IsEnabled = false;
         CurrentSimulation = new(); Preview.Result = CurrentSimulation; cumulative = []; coordinateText.Inlines.Clear(); timeline.Maximum = 0;
@@ -819,6 +829,7 @@ public class MainWindow : Window
         stockRefresh.Stop();
         if (!stockTask.IsCompleted) await stockTask;
         if (wantedStockSegments >= 0 && Preview.Stock?.SegmentCount != wantedStockSegments) { stockTask = ComputeStockAsync(); await stockTask; }
+        await Preview.WaitForSceneAsync();
     }
     void ConfigureMilling()
     {
@@ -827,7 +838,7 @@ public class MainWindow : Window
     }
     internal void ApplyMillingSetup(MillingSetup setup)
     {
-        if (active is null) return; setup.Validate(); active.Model.Milling = Storage.Clone(setup); Persist(); RebuildSimulation();
+        if (active is null) return; setup.Validate(); if (active.Model.Milling.ShowStock != setup.ShowStock) active.Model.ShowSimulationPath = !setup.ShowStock; active.Model.Milling = Storage.Clone(setup); Persist(); RebuildSimulation();
     }
     void CancelStock()
     {

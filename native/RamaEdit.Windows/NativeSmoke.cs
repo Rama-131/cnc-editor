@@ -231,6 +231,7 @@ public static class NativeSmoke
                 await RecentFilesSmoke.Run(w, Check, Shot);
                 await EditorContextMenuSmoke.Run(Check, Shot);
                 await MillingSmoke.Run(Check, Shot);
+                await SolidViewSmoke.Run(Check, Shot);
                 string largePath = Path.Combine(folder, "programma-grande.txt");
                 string largeText = "%\r\nO9000\r\n(COMMENTO)\r\nG0 X0 Y0 Z5\r\nG1 X1 F100\r\nX2\r\n" + string.Concat(Enumerable.Repeat("(DATI DEL PROGRAMMA CNC)\r\n", 130000)) + "G0 Z10\r\nM30\r\n%\r\n";
                 File.WriteAllText(largePath, largeText, new System.Text.UTF8Encoding(false));

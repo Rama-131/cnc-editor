@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -7,15 +8,24 @@ using RamaEdit.Core;
 using Point = System.Windows.Point;
 namespace RamaEdit.Windows;
 
-public class ToolpathView : FrameworkElement
+public class ToolpathView : Grid
 {
     SimulationResult result = new(); StockSnapshot? stock; MillingSetup? millingSetup;
     string view = "XZ"; int stepIndex = -1; bool showRapids = true, showToolpath = true, showTool = true;
     DrawingGroup? stockDrawing;
     readonly List<PathChunk> pathChunks = [];
+    readonly MillingScene3D scene = new();
+    readonly HudLayer hud;
+    enum DragMode { None, Pan, Orbit }
+    DragMode dragMode;
+    double yaw = 45, pitch = 35;
+    sealed class HudLayer(ToolpathView owner) : FrameworkElement
+    {
+        protected override void OnRender(DrawingContext dc) => owner.DrawHud(dc, true);
+    }
     const int ChunkSize = 512;
     sealed record PathChunk(int Start, int Count, StreamGeometry[] Geometry);
-    public SimulationResult Result { get => result; set { result = value; pathChunks.Clear(); Reset(); } }
+    public SimulationResult Result { get => result; set { result = value; pathChunks.Clear(); Reset(); RefreshScene(); } }
     public StockSnapshot? Stock
     {
         get => stock;
@@ -23,35 +33,85 @@ public class ToolpathView : FrameworkElement
         {
             var old = stock?.Stock; stock = value; stockDrawing = null;
             if (old is null || value is null || old.MinX != value.Stock.MinX || old.MinY != value.Stock.MinY || old.MinZ != value.Stock.MinZ || old.SizeX != value.Stock.SizeX || old.SizeY != value.Stock.SizeY || old.SizeZ != value.Stock.SizeZ) Fit();
-            InvalidateVisual();
+            RefreshScene();
         }
     }
-    public MillingSetup? MillingSetup { get => millingSetup; set { millingSetup = value; stockDrawing = null; Fit(); InvalidateVisual(); } }
-    public bool ShowToolpath { get => showToolpath; set { showToolpath = value; Fit(); InvalidateVisual(); } }
-    public bool ShowTool { get => showTool; set { showTool = value; InvalidateVisual(); } }
-    public int StepIndex { get => stepIndex; set { stepIndex = value; InvalidateVisual(); } }
-    public string View { get => view; set { if (view == value) return; view = value; pathChunks.Clear(); stockDrawing = null; Fit(); InvalidateVisual(); } }
-    public bool ShowRapids { get => showRapids; set { if (showRapids == value) return; showRapids = value; Reset(); } }
+    public MillingSetup? MillingSetup { get => millingSetup; set { millingSetup = value; stockDrawing = null; Fit(); RefreshScene(); } }
+    public bool ShowToolpath { get => showToolpath; set { if (showToolpath == value) return; showToolpath = value; Fit(); RefreshScene(); } }
+    public bool ShowTool { get => showTool; set { if (showTool == value) return; showTool = value; RefreshScene(); } }
+    public int StepIndex { get => stepIndex; set { if (stepIndex == value) return; stepIndex = value; RefreshScene(); } }
+    public string View { get => view; set { if (view == value) return; view = value; pathChunks.Clear(); stockDrawing = null; Fit(); RefreshScene(); } }
+    public bool ShowRapids { get => showRapids; set { if (showRapids == value) return; showRapids = value; Reset(); RefreshScene(); } }
     public bool ShowLegend { get; set; } = true;
-    public Brush RapidBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["rapid"]));
-    public Brush WorkingBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["cut"]));
-    public Brush ClockwiseBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["cw"]));
-    public Brush CounterclockwiseBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["ccw"]));
+    Brush rapidBrush = PaletteBrush("rapid"), workingBrush = PaletteBrush("cut"), clockwiseBrush = PaletteBrush("cw"), counterclockwiseBrush = PaletteBrush("ccw");
+    static Brush PaletteBrush(string key) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()[key]));
+    public Brush RapidBrush { get => rapidBrush; set { rapidBrush = value; RefreshScene(); } }
+    public Brush WorkingBrush { get => workingBrush; set { workingBrush = value; RefreshScene(); } }
+    public Brush ClockwiseBrush { get => clockwiseBrush; set { clockwiseBrush = value; RefreshScene(); } }
+    public Brush CounterclockwiseBrush { get => counterclockwiseBrush; set { counterclockwiseBrush = value; RefreshScene(); } }
     double zoom = 1; Vector pan; Point? drag; Point center; double scale = 1;
-    public ToolpathView() { ClipToBounds = true; Focusable = true; MinHeight = 140; Cursor = Cursors.Hand; ToolTip = "Trascina per spostare · Rotella per zoomare · Doppio clic per centrare"; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor); }
+    public ToolpathView()
+    {
+        ClipToBounds = true; Focusable = true; MinHeight = 140; Cursor = Cursors.Hand; Background = Brushes.Transparent;
+        ToolTip = "3D: tasto sinistro e trascina per ruotare · Destro, centrale o Maiusc + sinistro per spostare\nRotella per zoomare · Doppio clic per centrare";
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+        scene.Viewport.IsHitTestVisible = false; Children.Add(scene.Viewport);
+        hud = new(this) { IsHitTestVisible = false }; Children.Add(hud);
+        scene.SceneChanged += RefreshCamera;
+        Loaded += (_, _) => RefreshScene();
+        Unloaded += (_, _) => { EndDrag(); scene.CancelPending(); };
+        RefreshScene();
+    }
+    SimulationStep? CurrentStep => StepIndex >= 0 && StepIndex < result.Steps.Count ? result.Steps[StepIndex] : null;
+    int CompletedSegments => CurrentStep?.SegmentCount ?? result.Segments.Count;
+    public double Yaw => yaw;
+    public double Pitch => pitch;
+    public double ZoomFactor => zoom;
+    public Vector PanOffset => pan;
+    public int StockMeshBuildCount => scene.StockMeshBuildCount;
+    public int RenderedStockSegmentCount => scene.RenderedStockSegmentCount;
+    public bool PathSimplified => scene.PathSimplified;
+    public async Task WaitForSceneAsync() { RefreshScene(); await scene.WaitForSceneAsync(); hud.InvalidateVisual(); }
+    public void Orbit(double yawDelta, double pitchDelta)
+    {
+        if (!double.IsFinite(yawDelta) || !double.IsFinite(pitchDelta)) return;
+        yaw = ((yaw + yawDelta) % 360 + 360) % 360; pitch = Math.Clamp(pitch + pitchDelta, -85, 85);
+        RefreshCamera();
+    }
+    public void ResetOrientation() { yaw = 45; pitch = 35; Reset(); }
+    public void PanBy(Vector delta) { if (double.IsFinite(delta.X) && double.IsFinite(delta.Y)) { pan += delta; RefreshCamera(); } }
+    void RefreshCamera()
+    {
+        if (View == "3D") scene.SetCamera(yaw, pitch, zoom, pan, RenderSize);
+        else InvalidateVisual();
+        hud?.InvalidateVisual();
+    }
+    void RefreshScene()
+    {
+        if (hud is null) return;
+        bool threeD = View == "3D";
+        scene.Viewport.Visibility = hud.Visibility = threeD ? Visibility.Visible : Visibility.Collapsed;
+        scene.RapidColor = (RapidBrush as SolidColorBrush)?.Color ?? Colors.Yellow;
+        scene.WorkingColor = (WorkingBrush as SolidColorBrush)?.Color ?? Colors.Turquoise;
+        scene.ClockwiseColor = (ClockwiseBrush as SolidColorBrush)?.Color ?? Colors.DodgerBlue;
+        scene.CounterclockwiseColor = (CounterclockwiseBrush as SolidColorBrush)?.Color ?? Colors.Blue;
+        if (threeD) scene.UpdateScene(result, millingSetup, HasStock ? stock : null, CompletedSegments, ShowToolpath, ShowTool, ShowRapids, CurrentStep);
+        RefreshCamera(); InvalidateVisual();
+    }
     Point Project(Point3 p) => View switch { "XY" => new(p.X, -p.Y), "XZ" => new(p.Z, -p.X), "YZ" => new(p.Y, -p.Z), _ => new((p.X - p.Y) * .866, (p.X + p.Y) * .5 - p.Z) };
     Point ViewCenter => new(ActualWidth / 2, ActualHeight / 2 + (HasStock ? 15 : 0));
     Point Screen(Point3 p) { var q = Project(p); var c = ViewCenter; return new((q.X - center.X) * scale * zoom + c.X + pan.X, (q.Y - center.Y) * scale * zoom + c.Y + pan.Y); }
     MatrixTransform ModelTransform => new(new Matrix(scale * zoom, 0, 0, scale * zoom, ViewCenter.X + pan.X - center.X * scale * zoom, ViewCenter.Y + pan.Y - center.Y * scale * zoom));
     bool HasStock => stock is not null && millingSetup?.ShowStock != false;
-    public void Reset() { zoom = 1; pan = new(); Fit(); InvalidateVisual(); }
+    public void Reset() { zoom = 1; pan = new(); Fit(); RefreshCamera(); }
     public void Zoom(double factor, Point? pointer = null)
     {
         double next = Math.Clamp(zoom * factor, .05, 500), ratio = next / zoom; Point c = ViewCenter, p = pointer ?? c;
-        pan = new((p.X - c.X) * (1 - ratio) + pan.X * ratio, (p.Y - c.Y) * (1 - ratio) + pan.Y * ratio); zoom = next; InvalidateVisual();
+        pan = new((p.X - c.X) * (1 - ratio) + pan.X * ratio, (p.Y - c.Y) * (1 - ratio) + pan.Y * ratio); zoom = next; RefreshCamera();
     }
     void Fit()
     {
+        if (View == "3D") { RefreshCamera(); return; }
         double minX = double.PositiveInfinity, minY = minX, maxX = double.NegativeInfinity, maxY = maxX;
         void Include(Point3 p)
         {
@@ -70,7 +130,7 @@ public class ToolpathView : FrameworkElement
         if (!double.IsFinite(minX)) { minX = minY = maxX = maxY = 0; }
         center = new((minX + maxX) / 2, (minY + maxY) / 2); scale = Math.Min(Math.Max(50, ActualWidth - 100) / Math.Max(maxX - minX, 1), Math.Max(50, ActualHeight - (HasStock ? 90 : 100)) / Math.Max(maxY - minY, 1));
     }
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) { base.OnRenderSizeChanged(sizeInfo); Fit(); }
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) { base.OnRenderSizeChanged(sizeInfo); Fit(); RefreshCamera(); }
     void Text(DrawingContext dc, string text, Point at, Brush brush, double size = 12) => dc.DrawText(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip), at);
     StreamGeometry[] PathGeometry(int start, int count)
     {
@@ -174,7 +234,7 @@ public class ToolpathView : FrameworkElement
         var rings = new List<(double Z, double R)> { (0, tool.Kind == "flat" ? radius : 0) };
         if (tool.Kind == "ball") for (int i = 1; i <= 5; i++) { double z = radius * i / 5; rings.Add((z, Math.Sqrt(Math.Max(0, radius * radius - (radius - z) * (radius - z))))); }
         else if (tool.Kind == "drill") rings.Add((Math.Min(length, radius / Math.Tan(tool.TipAngle * Math.PI / 360)), radius));
-        rings.Add((Math.Max(length, rings[^1].Z), radius)); dc.PushTransform(ModelTransform); dc.PushOpacity(.78);
+        rings.Add((Math.Max(length, rings[^1].Z), radius)); dc.PushTransform(ModelTransform); dc.PushOpacity(1);
         if (View is "XZ" or "YZ")
         {
             var outline = rings.Select(r => View == "XZ" ? new Point3(p.X - r.R, p.Y, p.Z + r.Z) : new Point3(p.X, p.Y - r.R, p.Z + r.Z))
@@ -199,37 +259,75 @@ public class ToolpathView : FrameworkElement
     {
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(19, 29, 36)), null, new Rect(RenderSize)); var grid = new Pen(new SolidColorBrush(Color.FromRgb(28, 41, 49)), .7);
         for (double x = 0; x < ActualWidth; x += 24) dc.DrawLine(grid, new(x, 0), new(x, ActualHeight)); for (double y = 0; y < ActualHeight; y += 24) dc.DrawLine(grid, new(0, y), new(ActualWidth, y));
+        if (View == "3D") return;
         var step = StepIndex >= 0 && StepIndex < result.Steps.Count ? result.Steps[StepIndex] : null; int done = step?.SegmentCount ?? result.Segments.Count;
         if (HasStock) { stockDrawing ??= BuildStockDrawing(); dc.PushTransform(ModelTransform); dc.DrawDrawing(stockDrawing); dc.Pop(); }
         if (ShowToolpath) DrawPath(dc, done);
         var shift = step?.WorkShift; Point zero = Screen(new Point3().Offset(shift)); var yellow = Brushes.Gold;
         dc.DrawLine(new(yellow, 1), zero - new Vector(7, 0), zero + new Vector(7, 0)); dc.DrawLine(new(yellow, 1), zero - new Vector(0, 7), zero + new Vector(0, 7)); Text(dc, "0 " + (step?.Origin ?? (step?.WorkShift is not null ? "G10 P0" : "")), zero + new Vector(-14, -25), yellow, 15);
         if (step is not null && step.PositionKnown) { if (ShowTool && millingSetup is not null) DrawTool(dc, step); dc.DrawEllipse(Brushes.PaleGreen, new(Brushes.SeaGreen, 3), Screen(step.Position.Offset(shift)), 3, 3); }
-        Text(dc, View == "3D" ? "VISTA ISOMETRICA" : "PIANO " + View, new(12, 10), Brushes.LightSteelBlue, 10); Text(dc, "Coordinate locali · mm · " + (step?.Origin ?? (step?.WorkShift is not null ? "G10 P0" : "origine non indicata")), new(12, 27), Brushes.SlateGray, 11);
+        DrawHud(dc, false);
+    }
+    void DrawHud(DrawingContext dc, bool threeD)
+    {
+        var step = CurrentStep; int done = CompletedSegments;
+        Text(dc, threeD ? "VISTA 3D · SOLIDO" : "PIANO " + View, new(12, 10), Brushes.LightSteelBlue, 10); Text(dc, "Coordinate locali · mm · " + (step?.Origin ?? (step?.WorkShift is not null ? "G10 P0" : "origine non indicata")), new(12, 27), Brushes.SlateGray, 11);
         if (HasStock)
         {
             Text(dc, $"Grezzo lavorato · {stock!.RemovedVolume / 1000:0.###} cm³ asportati" + (stock.Complete ? "" : " · parziale"), new(12, 45), Brushes.LightSteelBlue, 11);
             if (stock.SegmentCount != done) Text(dc, stock.Complete ? "Aggiornamento del pezzo…" : "Pezzo parziale · controlla le segnalazioni", new(12, 62), Brushes.Khaki, 11);
+            else if (threeD && scene.RenderedStockSegmentCount != done) Text(dc, "Aggiornamento del disegno…", new(12, 62), Brushes.Khaki, 11);
         }
+        if (threeD && scene.PathSimplified) Text(dc, "Percorso grafico semplificato · lavorazione completa nei dati", new(12, 78), Brushes.Khaki, 10);
         if (ShowLegend && ShowToolpath)
         {
-            double y = Math.Max(65, ActualHeight - 18); dc.DrawLine(new Pen(RapidBrush, 1.3) { DashStyle = DashStyles.Dash }, new(12, y + 7), new(33, y + 7)); Text(dc, "Rapido", new(39, y), RapidBrush, 11);
+            double y = Math.Max(65, ActualHeight - (threeD ? 34 : 18)); dc.DrawLine(new Pen(RapidBrush, 1.3) { DashStyle = DashStyles.Dash }, new(12, y + 7), new(33, y + 7)); Text(dc, "Rapido", new(39, y), RapidBrush, 11);
             dc.DrawLine(new Pen(WorkingBrush, 1.8), new(100, y + 7), new(121, y + 7)); Text(dc, "Lineare", new(127, y), WorkingBrush, 11);
             dc.DrawLine(new Pen(ClockwiseBrush, 1.8), new(185, y + 7), new(206, y + 7)); Text(dc, "G2", new(212, y), ClockwiseBrush, 11);
             dc.DrawLine(new Pen(CounterclockwiseBrush, 1.8), new(245, y + 7), new(266, y + 7)); Text(dc, "G3", new(272, y), CounterclockwiseBrush, 11);
         }
-        Point axis = new(Math.Max(40, ActualWidth - 80), Math.Max(80, ActualHeight - 30));
+        if (threeD) Text(dc, "Sinistro: ruota · Destro: sposta · Rotella: zoom", new(12, Math.Max(95, ActualHeight - 17)), Brushes.LightSteelBlue, 10);
+        Point axis = new(Math.Max(40, ActualWidth - 68), Math.Max(80, ActualHeight - (threeD ? 54 : 30)));
         void Arrow(Vector direction, string label)
         {
             var color = AxisColors.For(label[^1]); var end = axis + direction; dc.DrawLine(new(color, 2.6), axis, end); var u = direction; u.Normalize(); var v = new Vector(-u.Y, u.X);
             var head = new StreamGeometry(); using (var c = head.Open()) { c.BeginFigure(end, true, true); c.LineTo(end - u * 9 + v * 4, true, false); c.LineTo(end - u * 9 - v * 4, true, false); } dc.DrawGeometry(color, null, head);
             Text(dc, label, end + new Vector(direction.X >= 0 ? 3 : -24, direction.Y < 0 ? -22 : -8), color, 15);
         }
-        if (View == "3D") { Arrow(new(28, 15), "+X"); Arrow(new(-28, 15), "+Y"); Arrow(new(0, -35), "+Z"); } else { Arrow(new(0, -35), View == "XZ" ? "+X" : View == "YZ" ? "+Z" : "+Y"); Arrow(new(38, 0), View == "XZ" ? "+Z" : View == "YZ" ? "+Y" : "+X"); }
+        if (threeD)
+        {
+            Point zero = scene.Project(new Point3());
+            foreach (var (point, label) in new[] { (new Point3(1, 0, 0), "+X"), (new Point3(0, 1, 0), "+Y"), (new Point3(0, 0, 1), "+Z") })
+            {
+                Vector direction = scene.Project(point) - zero;
+                if (double.IsFinite(direction.X) && double.IsFinite(direction.Y) && direction.Length > 1e-8) { direction.Normalize(); Arrow(direction * 30, label); }
+            }
+        }
+        else { Arrow(new(0, -35), View == "XZ" ? "+X" : View == "YZ" ? "+Z" : "+Y"); Arrow(new(38, 0), View == "XZ" ? "+Z" : View == "YZ" ? "+Y" : "+X"); }
         dc.DrawEllipse(Brushes.WhiteSmoke, null, axis, 3, 3);
     }
     protected override void OnMouseWheel(MouseWheelEventArgs e) { Zoom(Math.Pow(1.15, e.Delta / 120d), e.GetPosition(this)); e.Handled = true; }
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (e.ClickCount == 2) Reset(); else { drag = e.GetPosition(this); CaptureMouse(); Cursor = Cursors.SizeAll; } e.Handled = true; }
-    protected override void OnMouseMove(MouseEventArgs e) { if (drag is Point previous && IsMouseCaptured) { Point now = e.GetPosition(this); pan += now - previous; drag = now; InvalidateVisual(); } }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { drag = null; ReleaseMouseCapture(); Cursor = Cursors.Hand; }
+    void BeginDrag(MouseButtonEventArgs e, DragMode mode)
+    {
+        Focus(); if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left) { Reset(); e.Handled = true; return; }
+        drag = e.GetPosition(this); dragMode = mode; CaptureMouse(); Cursor = mode == DragMode.Orbit ? Cursors.ScrollAll : Cursors.SizeAll; e.Handled = true;
+    }
+    void EndDrag()
+    {
+        drag = null; dragMode = DragMode.None; if (IsMouseCaptured) ReleaseMouseCapture(); Cursor = Cursors.Hand;
+    }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) => BeginDrag(e, View == "3D" && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? DragMode.Orbit : DragMode.Pan);
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e) => BeginDrag(e, DragMode.Pan);
+    protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle) BeginDrag(e, DragMode.Pan); else base.OnMouseDown(e); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (drag is not Point previous || !IsMouseCaptured) return;
+        Point now = e.GetPosition(this); Vector delta = now - previous; drag = now;
+        if (dragMode == DragMode.Orbit) Orbit(-delta.X * .45, delta.Y * .4); else PanBy(delta);
+        e.Handled = true;
+    }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { EndDrag(); e.Handled = true; }
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { EndDrag(); e.Handled = true; }
+    protected override void OnMouseUp(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle) { EndDrag(); e.Handled = true; } else base.OnMouseUp(e); }
+    protected override void OnLostMouseCapture(MouseEventArgs e) { drag = null; dragMode = DragMode.None; Cursor = Cursors.Hand; base.OnLostMouseCapture(e); }
 }

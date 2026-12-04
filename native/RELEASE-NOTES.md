@@ -1,4 +1,10 @@
-Aggiornamento **Rama Edit 0.2.42 per Windows**.
+Aggiornamento **Rama Edit 0.2.43 per Windows**.
+
+- Vista 3D del pezzo ricostruita con superfici completamente opache e corretta visibilità delle parti nascoste: il percorso non attraversa visivamente il materiale. Grezzo metallico chiaro, lavorazioni azzurre, pareti e bordi più scuri.
+- Rotazione con il tasto sinistro del mouse, spostamento con destro/centrale o Maiusc + sinistro e zoom con rotella. Centratura con doppio clic e ritorno alla vista iniziale con ↻.
+- Espandi/Affianca per osservare il pezzo più grande e tornare al programma. Orientamento conservato durante riproduzione e riavvolgimento.
+- Rotazione della camera senza ricalcolare il grezzo; superfici costruite in background e riutilizzate per mantenere fluida l'ispezione.
+- Percorso inizialmente nascosto sul pezzo lavorato e riattivabile; scelta conservata per ogni scheda. I programmi senza grezzo mantengono il proprio percorso visibile.
 
 - Vista dall'alto XY: superficie del pezzo disegnata senza bordi sfumati tra celle, per distinguere chiaramente cave e fori anche nelle finestre compatte.
 
@@ -14,6 +20,6 @@ Aggiornamento **Rama Edit 0.2.42 per Windows**.
 
 La simulazione del grezzo riguarda utensili verticali a tre assi e una superficie a celle. Non rappresenta sottosquadri, attrezzature o collisioni complete della macchina. G41/G42 mostrano il percorso nominale, sospendendo l'asportazione nei tratti compensati. Macro, assi rotativi e cicli specifici non implementati sono segnalati alla riga interessata; il pezzo viene indicato come parziale. Vedere MILLING.md per i formati e i limiti.
 
-Chiudere Rama Edit e installare RamaEdit-Setup-0.2.42-x64.exe sopra la versione precedente. Impostazioni conservate.
+Chiudere Rama Edit e installare RamaEdit-Setup-0.2.43-x64.exe sopra la versione precedente. Impostazioni conservate.
 
 Versione di prova non firmata digitalmente.

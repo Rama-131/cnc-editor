@@ -2,7 +2,19 @@
 
 La fresatrice usa un interprete ISO a tre assi e una rappresentazione del grezzo con altezza campionata lungo Z. Le impostazioni del grezzo, gli utensili e gli spostamenti delle origini appartengono al singolo documento. Il testo del programma e la trasmissione seriale non vengono modificati dalla simulazione.
 
-## Percorso
+## Ispezione del pezzo
+
+La vista 3D usa superfici opache e nasconde correttamente utensile e percorsi dietro il materiale. Il grezzo non lavorato è metallico chiaro; le superfici lavorate sono azzurre, con pareti e bordi più scuri. I fori passanti restano aperti anche osservando il pezzo dal basso.
+
+- Tasto sinistro premuto e trascinamento: rotazione 3D.
+- Tasto destro, centrale oppure Maiusc + sinistro: spostamento della vista.
+- Rotella: zoom; doppio clic oppure Centra: centratura.
+- Pulsante ↻: ritorno alla vista 3D iniziale.
+- Espandi/Affianca: vista del pezzo a tutta larghezza o accanto al programma.
+
+La rotazione modifica la camera, mantenendo le superfici già calcolate. L'orientamento rimane durante la riproduzione e il riavvolgimento. Il percorso è inizialmente nascosto quando si mostra il pezzo lavorato e si può riattivare con Percorso; le parti dietro al materiale restano nascoste. Nei percorsi 3D molto estesi, oltre 80.000 tratti visivi dopo l'unione dei tratti allineati, il disegno dei soli percorsi può essere ridotto con indicazione esplicita: programma, asportazione e righe eseguite restano completi.
+
+## Codici del percorso
 
 - G0/G1; G2/G3 con centro I/J/K oppure raggio R positivo/negativo, cerchi completi ed eliche; piani G17/G18/G19.
 - G20/G21, G90/G91 e centri G90.1/G91.1. Le dimensioni del grezzo e degli utensili si inseriscono sempre in millimetri.
