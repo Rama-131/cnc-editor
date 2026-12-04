@@ -43,7 +43,7 @@ public class MainWindow : Window
     readonly ComboBox viewSelect = new() { Width = 67, ItemsSource = new[] { "3D", "XY", "XZ", "YZ" }, SelectedIndex = 0 }, speed = new() { Width = 66, ItemsSource = new[] { "0.25×", "0.5×", "1×", "2×", "4×", "10×" }, SelectedIndex = 2 };
     readonly TextBlock pageTitle = new() { FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock message = new() { Margin = new(12, 4, 12, 4), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSteelBlue }, editorStatus = new() { Padding = new(10, 4, 10, 4), FontSize = 11, Foreground = Brushes.SlateGray };
-    readonly TextBlock coordinateText = new() { FontFamily = new("Consolas"), FontSize = 18, Margin = new(10, 5, 10, 5), TextWrapping = TextWrapping.Wrap }, simulationStatus = new() { Margin = new(10, 4, 10, 6), FontSize = 11, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock coordinateText = new() { FontFamily = new("Consolas"), FontSize = 15, Margin = new(10, 2, 10, 2), TextWrapping = TextWrapping.Wrap }, simulationStatus = new() { Margin = new(10, 2, 10, 3), FontSize = 11, MaxHeight = 28, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Grid toolbar = new();
     readonly StackPanel toolbarLeft = new() { Orientation = Orientation.Horizontal }, toolbarRight = new() { Orientation = Orientation.Horizontal };
     readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal }, editTools = new() { Orientation = Orientation.Horizontal }, extraTools = new() { Orientation = Orientation.Horizontal }, transferTools = new() { Orientation = Orientation.Horizontal };
@@ -68,7 +68,7 @@ public class MainWindow : Window
     readonly RecentFilesPopup recentMenu = new();
     readonly Dictionary<string, Button> navigationButtons = new();
     readonly CheckBox stockToggle = new() { Content = "Pezzo lavorato" }, pathToggle = new() { Content = "Percorso", IsChecked = true }, cutterToggle = new() { Content = "Utensile", IsChecked = true };
-    readonly TextBlock stockStatus = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightSteelBlue, FontSize = 11, Margin = new(10, 4, 10, 4) };
+    readonly TextBlock stockStatus = new() { TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 16, Foreground = Brushes.LightSteelBlue, FontSize = 11, Margin = new(10, 2, 10, 2) };
     readonly DispatcherTimer stockRefresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     Button millingSetupButton = null!;
     CancellationTokenSource? simulationCancellation, stockCancellation;
@@ -755,10 +755,13 @@ public class MainWindow : Window
         var head = new WrapPanel(); head.Children.Add(new TextBlock { Text = "⌖  Simulazione", Margin = new(10, 8, 10, 5), FontWeight = FontWeights.SemiBold });
         millingSetupButton = B("Grezzo e utensili", ConfigureMilling); head.Children.Add(millingSetupButton);
         var info = B("Dettagli", SimulationDetails); info.FontSize = 11; info.MinHeight = 26; info.Padding = new(7, 3, 7, 3); head.Children.Add(info); DockPanel.SetDock(head, Dock.Top); simulationPanel.Children.Add(head);
+        foreach (var button in head.Children.OfType<Button>()) { button.MinHeight = 28; button.Padding = new(8, 3, 8, 3); button.Margin = new(2); }
         machineType.ToolTip = "Fanuc A: G90/G92/G94 sono cicli. G90/91: quote assolute/incrementali, cicli G77/G78/G79.";
         var controls = new WrapPanel(); controls.Children.Add(machineType); controls.Children.Add(diameter); controls.Children.Add(viewSelect); controls.Children.Add(B("−", () => Preview.Zoom(1 / 1.2))); controls.Children.Add(B("+", () => Preview.Zoom(1.2))); controls.Children.Add(B("Centra", Preview.Reset)); controls.Children.Add(rapids);
+        foreach (var control in controls.Children.OfType<Control>()) { control.MinHeight = 28; control.Margin = new(2); if (control is Button button) button.Padding = new(8, 3, 8, 3); }
         DockPanel.SetDock(controls, Dock.Top); simulationPanel.Children.Add(controls);
         var materialControls = new WrapPanel(); materialControls.Children.Add(stockToggle); materialControls.Children.Add(pathToggle); materialControls.Children.Add(cutterToggle); DockPanel.SetDock(materialControls, Dock.Top); simulationPanel.Children.Add(materialControls);
+        foreach (var box in materialControls.Children.OfType<CheckBox>()) box.Margin = new(6, 3, 6, 3);
         stockToggle.Click += (_, _) => { if (syncing || active is null) return; if (stockToggle.IsChecked == true && active.Model.Milling.Tools.Count == 0) { stockToggle.IsChecked = false; ConfigureMilling(); return; } active.Model.Milling.ShowStock = stockToggle.IsChecked == true; Preview.MillingSetup = active.Model.Milling; CancelStock(); RequestStock(); Preview.Reset(); Persist(); };
         pathToggle.Click += (_, _) => { Preview.ShowToolpath = pathToggle.IsChecked == true; Preview.InvalidateVisual(); };
         cutterToggle.Click += (_, _) => { Preview.ShowTool = cutterToggle.IsChecked == true; Preview.InvalidateVisual(); };
@@ -767,7 +770,7 @@ public class MainWindow : Window
         var bottom = new DockPanel(); DockPanel.SetDock(bottom, Dock.Bottom); simulationPanel.Children.Add(bottom);
         DockPanel.SetDock(simulationStatus, Dock.Bottom); bottom.Children.Add(simulationStatus); DockPanel.SetDock(coordinateText, Dock.Bottom); bottom.Children.Add(coordinateText);
         DockPanel.SetDock(stockStatus, Dock.Bottom); bottom.Children.Add(stockStatus);
-        var playbackGrid = new Grid { Margin = new(5) }; playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new()); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var playbackGrid = new Grid { Margin = new(5, 2, 5, 2) }; playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new()); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); playbackGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         playButton = B("▶", TogglePlay); playbackGrid.Children.Add(playButton); Grid.SetColumn(timeline, 1); playbackGrid.Children.Add(timeline); var reset = B("↺", () => { Pause(); timeline.Value = 0; }); Grid.SetColumn(reset, 2); playbackGrid.Children.Add(reset); Grid.SetColumn(speed, 3); playbackGrid.Children.Add(speed); bottom.Children.Add(playbackGrid);
         timeline.ValueChanged += (_, _) => DrawStep(); simulationPanel.Children.Add(Preview);
     }
@@ -807,6 +810,7 @@ public class MainWindow : Window
         if (CurrentSimulation.OmittedMoves > 0) simulationStatus.Text += $"\n{CurrentSimulation.OmittedMoves} tratti macchina omessi: coordinate di riferimento non definite.";
         if (CurrentSimulation.Notes.Count > 0) simulationStatus.Text += $"\n{CurrentSimulation.Notes.Count} note: pulsante Dettagli.";
         simulationStatus.Text += mill ? "\nPercorso utensile · imposta Grezzo e utensili per vedere il pezzo." : "\nGeometria programmata · Nessuna verifica di collisione o asportazione.";
+        simulationStatus.ToolTip = simulationStatus.Text;
         DrawStep();
     }
     internal async Task WaitForSimulationAsync()
@@ -828,7 +832,7 @@ public class MainWindow : Window
     void CancelStock()
     {
         stockRevision++; stockCancellation?.Cancel(); stockRefresh.Stop(); wantedStockSegments = -1;
-        Preview.Stock = null; stockStatus.Text = "";
+        Preview.Stock = null; stockStatus.Text = ""; stockStatus.ToolTip = null;
     }
     void RequestStock()
     {
@@ -856,6 +860,10 @@ public class MainWindow : Window
             if (snapshot.Warnings.Count > 0) stockStatus.Text += "\n" + string.Join("\n", snapshot.Warnings.Take(3));
             if (!result.Complete) stockStatus.Text += "\nPezzo parziale: il programma contiene istruzioni non simulate.";
             if (count != wantedStockSegments) { stockStatus.Text += "\nAggiornamento in corso…"; stockRefresh.Start(); }
+            stockStatus.ToolTip = stockStatus.Text + "\n" + string.Join("\n", snapshot.Warnings);
+            string? important = snapshot.Warnings.FirstOrDefault(w => w.Contains("attraversa") || w.Contains("incompleta") || w.Contains("limite di calcolo") || w.Contains("lunghezza utensile"));
+            if (important is not null) { stockStatus.Text = (snapshot.Complete ? "" : "Pezzo parziale · ") + important; stockStatus.Foreground = Brushes.Orange; }
+            else stockStatus.Text = (snapshot.Complete ? "" : "Pezzo parziale · ") + $"Asportati ≈ {snapshot.RemovedVolume / 1000:0.###} cm³ · Dettagli per le segnalazioni";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (revision == stockRevision) { stockStatus.Foreground = Brushes.Orange; stockStatus.Text = "Pezzo non calcolato: " + ex.Message; } }
@@ -884,9 +892,10 @@ public class MainWindow : Window
         coordinateText.Inlines.Clear();
         foreach (var (axis, value) in new[] { ('X', p.X), ('Y', p.Y), ('Z', p.Z) })
         {
-            coordinateText.Inlines.Add(new Run(step?.PositionKnown == false ? $"{axis}         —  " : $"{axis} {value,9:0.000}  ") { Foreground = AxisColors.For(axis), FontWeight = FontWeights.SemiBold });
+            coordinateText.Inlines.Add(new Run(step?.PositionKnown == false ? $"{axis}       —  " : $"{axis} {value,7:0.000}  ") { Foreground = AxisColors.For(axis), FontWeight = FontWeights.SemiBold });
         }
-        coordinateText.Inlines.Add(new Run($"\nPercorso {(step is not null && step.SegmentCount < cumulative.Length ? cumulative[step.SegmentCount] : CurrentSimulation.Distance):0.0} mm" + (step?.Action is string action ? " · " + action : "")) { FontSize = 13, Foreground = Brushes.LightSteelBlue });
+        coordinateText.Inlines.Add(new Run($"\nRiga {step?.Line ?? 0}" + (active?.Model.Machine == "mill" ? $" · T{step?.ToolNumber ?? 0}" : "") + $" · Percorso {(step is not null && step.SegmentCount < cumulative.Length ? cumulative[step.SegmentCount] : CurrentSimulation.Distance):0.0} mm") { FontSize = 11, Foreground = Brushes.LightSteelBlue });
+        coordinateText.ToolTip = step?.Action;
 
         execution.Line = page == "workspace" && simulationVisible ? step?.Line ?? 0 : 0;
         RequestStock();

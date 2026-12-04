@@ -146,6 +146,15 @@ public sealed class MillingStockSimulator
         var warnings = new List<string>(); var seen = new HashSet<string>();
         bool complete = result.Complete; int done = 0; long cells = 0;
         int requested = Math.Clamp(segmentCount, 0, result.Segments.Count);
+        // A non-motion step between cuts (home, origin or auxiliary state) is a hard boundary.
+        // Source-line adjacency below also preserves unrepresented intervening blocks such as M6.
+        var boundaries = new HashSet<int>();
+        for (int stepIndex = 0; stepIndex < result.Steps.Count; stepIndex++)
+        {
+            if ((stepIndex & 1023) == 0) token.ThrowIfCancellationRequested();
+            var step = result.Steps[stepIndex];
+            if (step.Kind != "motion") boundaries.Add(step.SegmentCount);
+        }
         void Warn(string key, string text)
         {
             if (!seen.Add(key)) return;
@@ -157,6 +166,19 @@ public sealed class MillingStockSimulator
         for (int i = 0; i < requested; i++)
         {
             token.ThrowIfCancellationRequested(); var s = result.Segments[i];
+            int firstLine = s.Line, lastLine = s.Line;
+            if (CanCoalesce(s))
+            {
+                int last = i;
+                while (last + 1 < requested && !boundaries.Contains(last + 1)
+                    && Continues(s, result.Segments[last], result.Segments[last + 1]))
+                {
+                    last++;
+                    if ((last & 1023) == 0) token.ThrowIfCancellationRequested();
+                }
+                if (last > i) { s = s with { To = result.Segments[last].To }; lastLine = result.Segments[last].Line; i = last; }
+            }
+            string sourceLines = firstLine == lastLine ? $"riga {firstLine}" : $"righe {firstLine}–{lastLine}";
             if (!s.MaterialRemovalKnown)
             {
                 complete = false;
@@ -172,7 +194,7 @@ public sealed class MillingStockSimulator
             Point3 a = s.From.Offset(s.WorkShift), b = s.To.Offset(s.WorkShift);
             if (!a.Valid || !b.Valid)
             {
-                complete = false; Warn("coordinate", "Un tratto ha coordinate fuori limite: asportazione interrotta."); break;
+                complete = false; Warn("coordinate", $"Coordinate fuori limite alla {sourceLines}: asportazione interrotta."); break;
             }
             double radius = tool.Diameter / 2;
             double minX = Math.Min(a.X, b.X) - radius, maxX = Math.Max(a.X, b.X) + radius;
@@ -187,7 +209,7 @@ public sealed class MillingStockSimulator
             long work = (long)(x1 - x0 + 1) * (y1 - y0 + 1);
             if (work > CellBudget - cells)
             {
-                complete = false; Warn("budget", $"Asportazione parziale: limite di calcolo raggiunto prima della riga {s.Line}. Ridurre la risoluzione del grezzo o la lunghezza del programma."); break;
+                complete = false; Warn("budget", $"Asportazione parziale: limite di calcolo raggiunto prima della {sourceLines}. Ridurre la risoluzione del grezzo o la lunghezza del programma."); break;
             }
             cells += work;
             bool intersects = false, buried = false;
@@ -208,17 +230,35 @@ public sealed class MillingStockSimulator
             }
             if (s.Rapid && intersects) Warn("rapid" + s.Line, $"Riga {s.Line}: il rapido T{s.ToolNumber} attraversa il materiale residuo campionato. Verificare quota e percorso.");
             if (!s.Rapid && intersects && stock.MaxZ - Math.Min(a.Z, b.Z) > tool.Length + 1e-8)
-                Warn("length" + s.ToolNumber, $"T{s.ToolNumber}: profondità sotto la faccia superiore maggiore della lunghezza utensile impostata. Portautensile e collisioni macchina non verificati.");
+                Warn("length" + s.ToolNumber, $"T{s.ToolNumber}, {sourceLines}: profondità sotto la faccia superiore maggiore della lunghezza utensile impostata. Portautensile e collisioni macchina non verificati.");
             if (buried)
             {
                 complete = false;
-                Warn("buried", "Asportazione incompleta: passaggio sotto materiale non raggiunto dalla lunghezza utensile. La griglia di altezze non rappresenta cavità chiuse o sottosquadri.");
+                Warn("buried", $"Asportazione incompleta alla {sourceLines}: passaggio sotto materiale non raggiunto dalla lunghezza utensile. La griglia di altezze non rappresenta cavità chiuse o sottosquadri.");
             }
             done = i + 1;
         }
         if (tools.Values.Any(t => t.Diameter > 0 && t.Diameter < Math.Max(cellX, cellY) * 2))
             Warn("resolution", "La griglia è grossolana rispetto a un utensile: fori e dettagli piccoli possono non essere visibili. Aumentare la risoluzione o ridurre l'area del grezzo.");
         return new(stock.Copy(), columns, rows, heights, done, complete, warnings);
+    }
+
+    static bool CanCoalesce(Segment s) => !s.Rapid && s.Motion == 1 && s.MaterialRemovalKnown && s.Action is null && s.From.Valid && s.To.Valid;
+
+    static bool Continues(Segment first, Segment previous, Segment next)
+    {
+        if (!CanCoalesce(next) || next.ToolNumber != first.ToolNumber || next.Origin != first.Origin || next.WorkShift != first.WorkShift
+            || next.From != previous.To || next.Line != previous.Line + 1) return false;
+        double dx = first.To.X - first.From.X, dy = first.To.Y - first.From.Y, dz = first.To.Z - first.From.Z;
+        double length2 = dx * dx + dy * dy + dz * dz;
+        if (length2 < 1e-20) return false;
+        double nx = next.To.X - next.From.X, ny = next.To.Y - next.From.Y, nz = next.To.Z - next.From.Z;
+        if (dx * nx + dy * ny + dz * nz <= 0) return false;
+        double ux = next.To.X - first.From.X, uy = next.To.Y - first.From.Y, uz = next.To.Z - first.From.Z;
+        double cx = dy * uz - dz * uy, cy = dz * ux - dx * uz, cz = dx * uy - dy * ux;
+        // Absolute distance from the original 3D line, not merely a small angle between short blocks.
+        // This rejects accumulated curvature and CAM rounding while tolerating sub-nanometre FP noise.
+        return cx * cx + cy * cy + cz * cz <= length2 * 1e-18;
     }
 
     // Minimum of the continuous cutter envelope at one XY sample. The interval is the swept disk,

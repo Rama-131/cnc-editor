@@ -39,14 +39,15 @@ public class ToolpathView : FrameworkElement
     double zoom = 1; Vector pan; Point? drag; Point center; double scale = 1;
     public ToolpathView() { ClipToBounds = true; Focusable = true; MinHeight = 140; Cursor = Cursors.Hand; ToolTip = "Trascina per spostare · Rotella per zoomare · Doppio clic per centrare"; }
     Point Project(Point3 p) => View switch { "XY" => new(p.X, -p.Y), "XZ" => new(p.Z, -p.X), "YZ" => new(p.Y, -p.Z), _ => new((p.X - p.Y) * .866, (p.X + p.Y) * .5 - p.Z) };
-    Point Screen(Point3 p) { var q = Project(p); return new((q.X - center.X) * scale * zoom + ActualWidth / 2 + pan.X, (q.Y - center.Y) * scale * zoom + ActualHeight / 2 + pan.Y); }
-    MatrixTransform ModelTransform => new(new Matrix(scale * zoom, 0, 0, scale * zoom, ActualWidth / 2 + pan.X - center.X * scale * zoom, ActualHeight / 2 + pan.Y - center.Y * scale * zoom));
+    Point ViewCenter => new(ActualWidth / 2, ActualHeight / 2 + (HasStock ? 15 : 0));
+    Point Screen(Point3 p) { var q = Project(p); var c = ViewCenter; return new((q.X - center.X) * scale * zoom + c.X + pan.X, (q.Y - center.Y) * scale * zoom + c.Y + pan.Y); }
+    MatrixTransform ModelTransform => new(new Matrix(scale * zoom, 0, 0, scale * zoom, ViewCenter.X + pan.X - center.X * scale * zoom, ViewCenter.Y + pan.Y - center.Y * scale * zoom));
     bool HasStock => stock is not null && millingSetup?.ShowStock != false;
     public void Reset() { zoom = 1; pan = new(); Fit(); InvalidateVisual(); }
     public void Zoom(double factor, Point? pointer = null)
     {
-        double next = Math.Clamp(zoom * factor, .05, 500), ratio = next / zoom; Point p = pointer ?? new(ActualWidth / 2, ActualHeight / 2);
-        pan = new((p.X - ActualWidth / 2) * (1 - ratio) + pan.X * ratio, (p.Y - ActualHeight / 2) * (1 - ratio) + pan.Y * ratio); zoom = next; InvalidateVisual();
+        double next = Math.Clamp(zoom * factor, .05, 500), ratio = next / zoom; Point c = ViewCenter, p = pointer ?? c;
+        pan = new((p.X - c.X) * (1 - ratio) + pan.X * ratio, (p.Y - c.Y) * (1 - ratio) + pan.Y * ratio); zoom = next; InvalidateVisual();
     }
     void Fit()
     {
@@ -66,7 +67,7 @@ public class ToolpathView : FrameworkElement
             foreach (double x in new[] { d.MinX, d.MinX + d.SizeX }) foreach (double y in new[] { d.MinY, d.MinY + d.SizeY }) foreach (double z in new[] { d.MinZ, d.MinZ + d.SizeZ }) Include(new(x, y, z));
         }
         if (!double.IsFinite(minX)) { minX = minY = maxX = maxY = 0; }
-        center = new((minX + maxX) / 2, (minY + maxY) / 2); scale = Math.Min(Math.Max(50, ActualWidth - 100) / Math.Max(maxX - minX, 1), Math.Max(50, ActualHeight - 120) / Math.Max(maxY - minY, 1));
+        center = new((minX + maxX) / 2, (minY + maxY) / 2); scale = Math.Min(Math.Max(50, ActualWidth - 100) / Math.Max(maxX - minX, 1), Math.Max(50, ActualHeight - (HasStock ? 90 : 100)) / Math.Max(maxY - minY, 1));
     }
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) { base.OnRenderSizeChanged(sizeInfo); Fit(); }
     void Text(DrawingContext dc, string text, Point at, Brush brush, double size = 12) => dc.DrawText(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip), at);

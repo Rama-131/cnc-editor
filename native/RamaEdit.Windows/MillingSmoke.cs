@@ -41,14 +41,20 @@ internal static class MillingSmoke
             var firstTool = (MillingTool)grid.Items[0]; firstTool.Number = 2;
             check(!dialog.ApplyChanges() && dialog.IsVisible, "Tabella utensili: numeri T duplicati rifiutati");
             firstTool.Number = 1; grid.Items.Refresh();
-            shot(dialog, "fresatrice-impostazione-utensili");
             check(dialog.ApplyChanges(), "Dialogo grezzo: applicazione valori e utensili configurati");
             await w.WaitForSimulationAsync();
+            var cleanDialog = new MillingSetupWindow(w.Documents[^1].Model.Milling, before, w.CurrentSimulation, w.ApplyMillingSetup) { Owner = w }; cleanDialog.Show();
+            Find<TabControl>(cleanDialog)!.SelectedIndex = 1;
+            await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); shot(cleanDialog, "fresatrice-impostazione-utensili"); cleanDialog.Close();
             check(w.Preview.Stock is { Complete: true, RemovedVolume: > 2500 } && w.Editor.Text == before, "Asportazione con due utensili, senza modificare il programma CNC");
             double finalVolume = w.Preview.Stock!.RemovedVolume;
-            w.Preview.View = "3D"; w.Preview.ShowToolpath = false; w.Preview.Reset();
+            var pathToggle = FindCheck(w, "Percorso")!; pathToggle.IsChecked = false; pathToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.Preview.View = "3D"; w.Preview.Reset();
             await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); shot(w, "fresatrice-pezzo-lavorato-3d");
             var timeline = Find<Slider>(w)!;
+            check(w.Preview.ActualHeight >= 140 && w.Preview.TranslatePoint(new Point(0, w.Preview.ActualHeight), w).Y <= timeline.TranslatePoint(new Point(), w).Y + 1, "Disegno del pezzo visibile e senza sovrapposizione ai comandi anche nella finestra compatta");
+            int cutStep = w.CurrentSimulation.Steps.FindLastIndex(s => s.ToolNumber == 2 && s.PositionKnown && s.Action?.Contains("lavorazione foro") == true);
+            timeline.Value = cutStep; await w.WaitForSimulationAsync(); shot(w, "fresatrice-utensile-in-lavorazione");
             timeline.Value = 0; await w.WaitForSimulationAsync();
             check(w.Preview.Stock is { RemovedVolume: 0 }, "Riavvolgimento all'inizio ricostruisce il blocco grezzo intero");
             shot(w, "fresatrice-grezzo-iniziale");
@@ -70,6 +76,12 @@ internal static class MillingSmoke
     {
         if (root is T match) return match;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) if (Find<T>(VisualTreeHelper.GetChild(root, i)) is { } child) return child;
+        return null;
+    }
+    static CheckBox? FindCheck(DependencyObject root, string content)
+    {
+        if (root is CheckBox box && box.Content?.ToString() == content) return box;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) if (FindCheck(VisualTreeHelper.GetChild(root, i), content) is { } child) return child;
         return null;
     }
 }

@@ -114,10 +114,44 @@ internal static class MillingStockTests
         check(!buried.Complete && buried.RemovedVolume == 0 && buried.Warnings.Any(w => w.Contains("sottosquadri")), "Utensile sotto un tetto non elimina falsamente il materiale soprastante");
 
         var budgetSetup = Setup(diameter: 1000); budgetSetup.Stock.Resolution = 180;
-        var expensive = Moves(Enumerable.Range(0, 700).Select(i => Move(new(0, 10, -1), new(20, 10, -1), line: i + 1)).ToArray());
+        var expensive = Moves(Enumerable.Range(0, 700).Select(i => i % 2 == 0 ? Move(new(0, 10, -1), new(20, 10, -1), line: i + 1)
+            : Move(new(20, 10, -1), new(0, 10, -1), line: i + 1)).ToArray());
         var bounded = Sim(budgetSetup, expensive);
         check(!bounded.Complete && bounded.SegmentCount < 700 && bounded.Warnings.Any(w => w.Contains("limite di calcolo")), "Programmi pesanti terminano con stato parziale esplicito al limite di lavoro");
         Near(bounded.RemovedVolume, 400, "Limite di lavoro conserva il materiale già calcolato correttamente");
+
+        const int subdivisions = 50100;
+        var denseSetup = Setup(diameter: 50);
+        var dense = Moves(Enumerable.Range(0, subdivisions).Select(i => Move(new(20d * i / subdivisions, 10, -2),
+            new(20d * (i + 1) / subdivisions, 10, -2), line: i + 1)).ToArray());
+        var oneLine = Sim(denseSetup, Moves(Move(new(0, 10, -2), new(20, 10, -2))));
+        var manyLines = Sim(denseSetup, dense);
+        check(manyLines.Complete && manyLines.SegmentCount == subdivisions, "50.100 piccoli blocchi CAM collineari non esauriscono il limite artificiale");
+        check(manyLines.Heights.SequenceEqual(oneLine.Heights), "Suddivisioni CAM e singola passata conservano esattamente il pezzo lavorato");
+        Near(manyLines.RemovedVolume, 800, "Sfacciatura con fresa grande: area per due mm esatta");
+
+        var ramp = Moves(Enumerable.Range(0, subdivisions).Select(i => Move(new(20d * i / subdivisions, 10, 1 - 4d * i / subdivisions),
+            new(20d * (i + 1) / subdivisions, 10, 1 - 4d * (i + 1) / subdivisions), line: i + 1)).ToArray());
+        var rampEngine = new MillingStockSimulator(denseSetup);
+        var rampFinal = rampEngine.Simulate(ramp, subdivisions);
+        var rampDirect = Sim(denseSetup, Moves(Move(new(0, 10, 1), new(20, 10, -3))));
+        check(rampFinal.Complete && rampFinal.Heights.SequenceEqual(rampDirect.Heights), "Coalescenza mantiene anche l'inviluppo tridimensionale di una rampa");
+        var rampHalf = rampEngine.Simulate(ramp, subdivisions / 2);
+        var rampHalfDirect = Sim(denseSetup, Moves(Move(new(0, 10, 1), ramp.Segments[subdivisions / 2 - 1].To)));
+        check(rampHalf.SegmentCount == subdivisions / 2 && rampHalf.Heights.SequenceEqual(rampHalfDirect.Heights), "Riproduzione a metà di un tratto unito rispetta esattamente il segmento richiesto");
+        check(rampEngine.Simulate(ramp, subdivisions).Heights.SequenceEqual(rampFinal.Heights), "Ritorno alla fine dopo riavvolgimento conserva il risultato originale");
+
+        var reverse = Sim(denseSetup, Moves(Move(new(0, 10, -1), new(20, 10, -3), line: 1), Move(new(20, 10, -3), new(0, 10, -1), line: 2)));
+        Near(reverse.RemovedVolume, 1200, "Inversioni di direzione non vengono unite perdendo il punto più profondo");
+        var changingToolSetup = Setup(diameter: 2); changingToolSetup.Tools.Add(new() { Number = 2, Diameter = 10, Length = 50 });
+        var toolChange = Sim(changingToolSetup, Moves(Move(new(0, 10, -2), new(10, 10, -2), line: 1),
+            Move(new(10, 10, -2), new(20, 10, -2), tool: 2, line: 2)));
+        Near(Height(toolChange, 35, 25), -2, "Cambio T interrompe l'unione: il secondo tratto usa il diametro maggiore");
+        Near(Height(toolChange, 3, 25), 0, "Cambio T non applica il diametro maggiore al tratto precedente");
+
+        var thin = Setup(); thin.Tools[0].Length = 1;
+        var attributed = Sim(thin, Moves(Move(new(0, 10, 1), new(10, 10, -2), line: 10), Move(new(10, 10, -2), new(20, 10, -5), line: 11)));
+        check(attributed.Warnings.Any(w => w.Contains("righe 10–11")), "Segnalazioni dei tratti uniti mantengono le righe originali iniziale e finale");
 
         var integratedSetup = Setup(diameter: 40);
         integratedSetup.Tools.Add(new() { Number = 99, Diameter = 0 });
