@@ -149,6 +149,7 @@ await using (var device = new FakeDevice())
     await session.StartReceivingAsync(0); device.Inject("%\r\nO1\r\n%"); await Task.Delay(100);
     Check(received == "%\r\nO1\r\n%" && !session.Receiving, "Ricezione con completamento automatico");
 }
+AssistantEditTests.Run(Check);
 await SerialRegressionTests.Run(Check);
 Console.WriteLine($"Rama Edit: {checks} verifiche superate, {fixtures.RootElement.GetArrayLength()} programmi equivalenti alla versione web.");
 

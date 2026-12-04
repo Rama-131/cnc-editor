@@ -24,6 +24,7 @@ namespace RamaEdit.Windows;
 
 public class NativeDocument
 {
+    public string Id { get; } = Guid.NewGuid().ToString("N");
     public SavedDocument Model { get; set; } = new();
     public TextDocument Text { get; set; } = new();
     public string? View { get; set; }
@@ -57,7 +58,8 @@ public class MainWindow : Window
     readonly StringBuilder received = new(); readonly object rxGate = new(); bool receivedDirty;
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(350) }, autosave = new() { Interval = TimeSpan.FromSeconds(2) }, playback = new() { Interval = TimeSpan.FromMilliseconds(40) };
     Button spacingButton = null!, toolListButton = null!, sendRangeButton = null!, previousToolButton = null!, nextToolButton = null!, receivedDataButton = null!;
-    Button undoButton = null!, redoButton = null!, colorsButton = null!, transferSettingsButton = null!;
+    Button undoButton = null!, redoButton = null!, colorsButton = null!, transferSettingsButton = null!, assistantButton = null!;
+    AssistantWindow? assistantWindow;
     Button connectButton = null!, sendButton = null!, receiveButton = null!, refreshPortsButton = null!, printButton = null!, saveButton = null!, saveAsButton = null!, previewButton = null!, examplesButton = null!, findButton = null!, playButton = null!, newReceiveButton = null!, openReceivedButton = null!;
     SerialSession? serial; string page = "workspace"; bool syncing, simulationVisible = true, busy, closing, preparingClose, persistenceFailed;
     readonly Queue<string> logChunks = new(); int logLength; int receivedPending; readonly DispatcherTimer receivedRefresh = new() { Interval = TimeSpan.FromMilliseconds(80) }; double[] cumulative = []; bool playing; double playbackPosition;
@@ -126,6 +128,7 @@ public class MainWindow : Window
         saveButton.Content = FileCommandIcons.DiskLabel("Salva"); saveAsButton.Content = FileCommandIcons.DiskLabel("Salva con nome");
         fileActions.Children.Add(saveButton); fileActions.Children.Add(saveAsButton); fileActions.Children.Add(printButton); examplesButton = B("▧ Esempi", Examples); fileActions.Children.Add(examplesButton); colorsButton = B("◉ Colori", Colors); fileActions.Children.Add(colorsButton); header.Children.Add(fileActions);
         colorsButton.Content = FileCommandIcons.ColorLabel();
+        assistantButton = B("✦ Assistente AI", ShowAssistant); assistantButton.ToolTip = "ChatGPT sul programma aperto, con anteprima delle modifiche"; fileActions.Children.Add(assistantButton);
         tabScroll = new() { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Background = new SolidColorBrush(Color.FromRgb(26, 34, 43)) }; DockPanel.SetDock(tabScroll, Dock.Top); main.Children.Add(tabScroll);
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); toolbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         toolbarLeft.Children.Add(editTools); toolbarLeft.Children.Add(extraTools); toolbarLeft.Children.Add(transferTools);
@@ -431,6 +434,8 @@ public class MainWindow : Window
         receivedDataButton.Visibility = page == "send" ? Visibility.Collapsed : Visibility.Visible;
         spacingButton.IsEnabled = toolListButton.IsEnabled = active is not null;
         colorsButton.Visibility = page == "workspace" ? Visibility.Visible : Visibility.Collapsed;
+        assistantButton.Visibility = page == "workspace" ? Visibility.Visible : Visibility.Collapsed;
+        assistantButton.IsEnabled = page == "workspace" && active is not null && !busy && serial?.Sending != true && serial?.Receiving != true;
         foreach (var button in new[] { undoButton, redoButton }) button.Visibility = page == "send" ? Visibility.Collapsed : Visibility.Visible;
         examplesButton.Visibility = page == "workspace" ? Visibility.Visible : Visibility.Collapsed;
         bool rx = page == "receive", sim = page == "workspace" && simulationVisible && active is not null;
@@ -450,6 +455,7 @@ public class MainWindow : Window
     void TransferState()
     {
         bool connected = serial is not null, rx = serial?.Receiving == true, tx = serial?.Sending == true;
+        assistantButton.IsEnabled = page == "workspace" && active is not null && !busy && !rx && !tx;
         machineSelect.IsEnabled = !connected && !busy; portSelect.IsEnabled = !connected && !busy;
         connectButton.Content = connected ? "Disconnetti porta" : "Collega porta"; connectButton.IsEnabled = !busy && !tx && (connected || SelectedMachine is not null);
         sendButton.Visibility = page == "receive" ? Visibility.Collapsed : Visibility.Visible; receiveButton.Visibility = page == "receive" ? Visibility.Visible : Visibility.Collapsed;
@@ -609,6 +615,33 @@ public class MainWindow : Window
     void ReplaceSource(string text)
     {
         if (Editor.IsReadOnly) return; Editor.Document.Replace(0, Editor.Document.TextLength, text);
+    }
+    void ShowAssistant()
+    {
+        if (assistantWindow is { IsVisible: true }) { assistantWindow.Activate(); return; }
+        assistantWindow = CreateAssistantWindow(); assistantWindow.Closed += (_, _) => assistantWindow = null; assistantWindow.Show();
+    }
+    internal AssistantWindow CreateAssistantWindow(IChatGptConnection? connection = null) => new(CaptureAssistantState, ApplyAssistantProposal, connection) { Owner = this };
+    internal AssistantEditorState CaptureAssistantState()
+    {
+        if (active is null || page != "workspace" || Editor.IsReadOnly || busy || serial?.Sending == true || serial?.Receiving == true)
+            throw new InvalidOperationException("Apri un programma in Scrittura / Simulazione e termina eventuali trasferimenti prima di usare l'assistente.");
+        string diagnostics = debounce.IsEnabled || !rebuildTask.IsCompleted ? "Simulazione in aggiornamento: non trarre conclusioni dal risultato precedente." :
+            string.Join("\n", CurrentSimulation.Issues.Take(12).Select(i => $"Riga {i.Line}: {i.Message}").Concat(CurrentSimulation.Notes.Take(12)));
+        return new(active.Id, active.Model.Name, active.Text.Text, Editor.SelectionStart, Editor.SelectionLength, active.Model.Machine, active.Model.LatheSystem, diagnostics);
+    }
+    internal bool ApplyAssistantProposal(AssistantProposal proposal)
+    {
+        if (page != "workspace" || busy || serial?.Sending == true || serial?.Receiving == true)
+            throw new InvalidOperationException("Torna in Scrittura / Simulazione e termina eventuali trasferimenti prima di applicare la proposta.");
+        var target = documents.FirstOrDefault(d => d.Id == proposal.Snapshot.DocumentId) ?? throw new InvalidOperationException("Il programma originale è stato chiuso. Riaprilo e richiedi una nuova proposta.");
+        var edit = AssistantEdits.Apply(proposal, target.Id, target.Text.Text);
+        if (active != target) Activate(target);
+        target.Text.UndoStack.StartUndoGroup();
+        try { target.Text.Replace(edit.Offset, edit.Length, edit.Replacement); }
+        finally { target.Text.UndoStack.EndUndoGroup(); }
+        Editor.Select(edit.Offset, edit.Replacement.Length); Editor.ScrollToLine(Editor.Document.GetLineByOffset(edit.Offset).LineNumber);
+        RebuildSimulation(); Notify("Proposta applicata al programma aperto. Puoi annullarla con Annulla; verifica la nuova simulazione prima dell'uso."); return true;
     }
     void Adjust(string word)
     {

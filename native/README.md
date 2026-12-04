@@ -1,6 +1,12 @@
 # Rama Edit per Windows
 
-Applicazione nativa in C#/.NET 10 e WPF, con editor AvalonEdit e porte COM gestite da Windows. Funziona offline; l'installer comprende il runtime .NET. La versione web resta disponibile allo stesso indirizzo.
+Applicazione nativa in C#/.NET 10 e WPF, con editor AvalonEdit e porte COM gestite da Windows. Editor, simulazione e porte COM funzionano offline; l'assistente ChatGPT facoltativo richiede Internet. L'installer comprende il runtime .NET. La versione web resta disponibile allo stesso indirizzo.
+
+## Assistente ChatGPT
+
+In **Scrittura / Simulazione**, apri **Assistente AI → Accedi con ChatGPT** e completa l'accesso nella pagina ufficiale aperta nel browser. Per questo uso personale sul PC viene utilizzato il tuo piano ChatGPT, con i modelli e i limiti disponibili sul tuo account; non occorre inserire una chiave API. [Guida all'assistente](ASSISTANT.md).
+
+Scegli il programma completo o la selezione, scrivi la richiesta e premi **Invia**. Il confronto mostra originale e proposta; **Applica al programma** esegue una sola modifica annullabile e aggiorna la simulazione. File e trasmissione alla CNC restano comandi espliciti. Le proposte vengono rifiutate se il documento originale è stato chiuso o modificato nel frattempo.
 
 ## Installazione e blocco di Windows 11
 

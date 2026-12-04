@@ -1,25 +1,16 @@
-Aggiornamento **Rama Edit 0.2.43 per Windows**.
+Aggiornamento **Rama Edit 0.3.0 per Windows**.
 
-- Vista 3D del pezzo ricostruita con superfici completamente opache e corretta visibilità delle parti nascoste: il percorso non attraversa visivamente il materiale. Grezzo metallico chiaro, lavorazioni azzurre, pareti e bordi più scuri.
-- Rotazione con il tasto sinistro del mouse, spostamento con destro/centrale o Maiusc + sinistro e zoom con rotella. Centratura con doppio clic e ritorno alla vista iniziale con ↻.
-- Espandi/Affianca per osservare il pezzo più grande e tornare al programma. Orientamento conservato durante riproduzione e riavvolgimento.
-- Rotazione della camera senza ricalcolare il grezzo; superfici costruite in background e riutilizzate per mantenere fluida l'ispezione.
-- Percorso inizialmente nascosto sul pezzo lavorato e riattivabile; scelta conservata per ogni scheda. I programmi senza grezzo mantengono il proprio percorso visibile.
+- **Assistente AI** in Scrittura / Simulazione: accesso ufficiale con il proprio account ChatGPT per uso personale locale, modelli disponibili sul proprio piano e nessuna chiave API da inserire.
+- Richieste sul programma completo o sulla sola selezione. Il testo viene inviato a OpenAI quando si preme Invia; l'assistente resta facoltativo e le altre funzioni continuano a funzionare offline.
+- Confronto tra originale e proposta con colori del programma, applicazione esplicita sul documento originale, una sola operazione Annulla e aggiornamento della simulazione. Nessun salvataggio o invio alla CNC automatico.
+- Protezione dalle proposte obsolete: una modifica al testo originale o la chiusura del documento impedisce l'applicazione. Le risposte interrotte, incomplete o non valide vengono rifiutate.
+- Collegamento ChatGPT cifrato per l'utente Windows, separato da Codex, con pulsante Esci. La chat non importa conversazioni o memorie di ChatGPT.
+- Verifiche automatiche del contesto, dell'applicazione, della cronologia Annulla e del protocollo di accesso con server e account simulati. Nessun accesso a un account reale durante i test.
 
-- Vista dall'alto XY: superficie del pezzo disegnata senza bordi sfumati tra celle, per distinguere chiaramente cave e fori anche nelle finestre compatte.
+La disponibilità dell'accesso e dei modelli dipende dall'account e dal servizio OpenAI. Per file oltre 120.000 caratteri scegli una selezione nell'assistente; l'editor conserva il limite di apertura di 64 MB. Le proposte AI richiedono la verifica dell'operatore prima dell'uso in macchina. Guida completa in ASSISTANT.md.
 
-- Programmi CAM grandi: i tratti lineari consecutivi allineati vengono calcolati insieme senza cambiare la geometria. Verificata una sfacciatura da oltre 50.000 movimenti anche con fresa da 50 mm, conservando il risultato completo e il riavvolgimento per riga.
-- Più spazio al disegno nelle finestre compatte: stato sintetico, dettagli completi consultabili, coordinate più compatte e inquadratura adattata.
+Restano disponibili simulazione del grezzo con superfici opache, rotazione 3D con mouse, Espandi/Affianca, editor con colori, strumenti di modifica e trasmissione seriale.
 
-- Simulatore fresatrice ISO a 3 assi ampliato: G28/G30/G53 con ripresa dalle quote assolute, G43/G44 H, origini pezzo, G52/G92/G10 L2, archi/eliche e centri assoluti o incrementali.
-- Cicli di foratura G73/G74/G81/G82/G83/G84/G85/G86/G89, modalità G98/G99, ripetizioni L e sottoprogrammi locali M98/M99 con limiti di esecuzione.
-- **Grezzo e utensili**: dimensioni e posizione del blocco, utensili T ricavati dal programma, diametro e lunghezza tagliente reali, fresa piana, sferica o punta. Impostazioni separate per ogni scheda e conservate nella sessione.
-- **Pezzo lavorato**: asportazione progressiva del materiale su una superficie campionata, visualizzazione 3D/XY e riavvolgimento della lavorazione. Percorso sovrapponibile o nascondibile.
-- Segnalazioni di rapido nel materiale residuo campionato, utensile mancante, lunghezza insufficiente e calcolo parziale. Nessuna dimensione utensile inventata.
-- Calcolo in background cancellabile e disegno del percorso memorizzato per mantenere reattivo l'editor.
-
-La simulazione del grezzo riguarda utensili verticali a tre assi e una superficie a celle. Non rappresenta sottosquadri, attrezzature o collisioni complete della macchina. G41/G42 mostrano il percorso nominale, sospendendo l'asportazione nei tratti compensati. Macro, assi rotativi e cicli specifici non implementati sono segnalati alla riga interessata; il pezzo viene indicato come parziale. Vedere MILLING.md per i formati e i limiti.
-
-Chiudere Rama Edit e installare RamaEdit-Setup-0.2.43-x64.exe sopra la versione precedente. Impostazioni conservate.
+Chiudere Rama Edit e installare RamaEdit-Setup-0.3.0-x64.exe sopra la versione precedente. Impostazioni conservate. Dopo l'installazione aprire Assistente AI → Accedi con ChatGPT per collegare il proprio account.
 
 Versione di prova non firmata digitalmente.
