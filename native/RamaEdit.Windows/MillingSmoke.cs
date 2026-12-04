@@ -60,7 +60,7 @@ internal static class MillingSmoke
             shot(w, "fresatrice-grezzo-iniziale");
             timeline.Value = timeline.Maximum; await w.WaitForSimulationAsync();
             check(Math.Abs(w.Preview.Stock!.RemovedVolume - finalVolume) < 1e-8, "Avanzamento alla fine ricostruisce lo stesso pezzo lavorato");
-            w.Preview.View = "XY"; w.Preview.Reset(); shot(w, "fresatrice-pezzo-lavorato-xy");
+            w.Preview.View = "XY"; w.Preview.Reset(); await w.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); shot(w, "fresatrice-pezzo-lavorato-xy");
             var state = Storage.Clone(new WorkspaceState { Documents = [w.Documents[^1].Model] });
             check(state.Documents[0].Milling.Tools.Count == 3 && state.Documents[0].Milling.Tools.Single(t => t.Number == 99).Diameter == 0 && state.Documents[0].Milling.ShowStock && state.Documents[0].Milling.Stock.MinZ == -15, "Grezzo e utensili conservati nella sessione; la sola preselezione senza diametro non blocca l'asportazione");
             w.NewDocument(); await w.WaitForSimulationAsync();

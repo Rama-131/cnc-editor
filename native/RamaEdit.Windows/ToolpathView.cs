@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using RamaEdit.Core;
 using Point = System.Windows.Point;
 namespace RamaEdit.Windows;
@@ -37,7 +38,7 @@ public class ToolpathView : FrameworkElement
     public Brush ClockwiseBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["cw"]));
     public Brush CounterclockwiseBrush { get; set; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(AppearancePalette.Defaults()["ccw"]));
     double zoom = 1; Vector pan; Point? drag; Point center; double scale = 1;
-    public ToolpathView() { ClipToBounds = true; Focusable = true; MinHeight = 140; Cursor = Cursors.Hand; ToolTip = "Trascina per spostare · Rotella per zoomare · Doppio clic per centrare"; }
+    public ToolpathView() { ClipToBounds = true; Focusable = true; MinHeight = 140; Cursor = Cursors.Hand; ToolTip = "Trascina per spostare · Rotella per zoomare · Doppio clic per centrare"; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor); }
     Point Project(Point3 p) => View switch { "XY" => new(p.X, -p.Y), "XZ" => new(p.Z, -p.X), "YZ" => new(p.Y, -p.Z), _ => new((p.X - p.Y) * .866, (p.X + p.Y) * .5 - p.Z) };
     Point ViewCenter => new(ActualWidth / 2, ActualHeight / 2 + (HasStock ? 15 : 0));
     Point Screen(Point3 p) { var q = Project(p); var c = ViewCenter; return new((q.X - center.X) * scale * zoom + c.X + pan.X, (q.Y - center.Y) * scale * zoom + c.Y + pan.Y); }
@@ -109,6 +110,26 @@ public class ToolpathView : FrameworkElement
     {
         var group = new DrawingGroup(); if (stock is null) return group;
         var d = stock.Stock; double bottom = d.MinZ;
+        if (View == "XY")
+        {
+            // One opaque pixel per cell avoids anti-aliased seams between adjacent top faces.
+            int stride = stock.Columns * 4;
+            var pixels = new byte[stride * stock.Rows];
+            for (int row = 0; row < stock.Rows; row++) for (int x = 0; x < stock.Columns; x++)
+            {
+                double height = stock.Heights[(stock.Rows - 1 - row) * stock.Columns + x];
+                int shade = Math.Clamp((int)Math.Round((height - bottom) / d.SizeZ * 31), 0, 31), at = row * stride + x * 4;
+                bool through = height <= bottom + 1e-8;
+                pixels[at] = through ? (byte)59 : (byte)(139 + shade * 2.4);
+                pixels[at + 1] = through ? (byte)47 : (byte)(113 + shade * 2.5);
+                pixels[at + 2] = through ? (byte)29 : (byte)(70 + shade * 2.5);
+                pixels[at + 3] = 255;
+            }
+            var bitmap = BitmapSource.Create(stock.Columns, stock.Rows, 96, 96, PixelFormats.Bgra32, null, pixels, stride); bitmap.Freeze();
+            RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.NearestNeighbor);
+            using (var dc = group.Open()) dc.DrawImage(bitmap, new Rect(d.MinX, -d.MaxY, d.SizeX, d.SizeY));
+            group.Freeze(); return group;
+        }
         var palette = Enumerable.Range(0, 32).Select(i => Solid((byte)(70 + i * 2.5), (byte)(113 + i * 2.5), (byte)(139 + i * 2.4))).ToArray();
         var wallX = Solid(68, 96, 116); var wallY = Solid(50, 76, 96); var floor = Solid(29, 47, 59);
         double Height(int x, int y) => stock.Heights[y * stock.Columns + x];

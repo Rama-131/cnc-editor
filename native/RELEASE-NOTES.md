@@ -1,4 +1,6 @@
-Aggiornamento **Rama Edit 0.2.41 per Windows**.
+Aggiornamento **Rama Edit 0.2.42 per Windows**.
+
+- Vista dall'alto XY: superficie del pezzo disegnata senza bordi sfumati tra celle, per distinguere chiaramente cave e fori anche nelle finestre compatte.
 
 - Programmi CAM grandi: i tratti lineari consecutivi allineati vengono calcolati insieme senza cambiare la geometria. Verificata una sfacciatura da oltre 50.000 movimenti anche con fresa da 50 mm, conservando il risultato completo e il riavvolgimento per riga.
 - Più spazio al disegno nelle finestre compatte: stato sintetico, dettagli completi consultabili, coordinate più compatte e inquadratura adattata.
@@ -12,6 +14,6 @@ Aggiornamento **Rama Edit 0.2.41 per Windows**.
 
 La simulazione del grezzo riguarda utensili verticali a tre assi e una superficie a celle. Non rappresenta sottosquadri, attrezzature o collisioni complete della macchina. G41/G42 mostrano il percorso nominale, sospendendo l'asportazione nei tratti compensati. Macro, assi rotativi e cicli specifici non implementati sono segnalati alla riga interessata; il pezzo viene indicato come parziale. Vedere MILLING.md per i formati e i limiti.
 
-Chiudere Rama Edit e installare RamaEdit-Setup-0.2.41-x64.exe sopra la versione precedente. Impostazioni conservate.
+Chiudere Rama Edit e installare RamaEdit-Setup-0.2.42-x64.exe sopra la versione precedente. Impostazioni conservate.
 
 Versione di prova non firmata digitalmente.
