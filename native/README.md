@@ -1,18 +1,12 @@
 # Rama Edit per Windows
 
-Applicazione nativa in C#/.NET 10 e WPF, con editor AvalonEdit e porte COM gestite da Windows. Editor, simulazione e porte COM funzionano offline; l'assistente ChatGPT facoltativo richiede Internet. L'installer comprende il runtime .NET. La versione web resta disponibile allo stesso indirizzo.
-
-## Assistente ChatGPT
-
-In **Scrittura / Simulazione**, apri **Assistente AI → Accedi con ChatGPT** e completa l'accesso nella pagina ufficiale aperta nel browser. Per questo uso personale sul PC viene utilizzato il tuo piano ChatGPT, con i modelli e i limiti disponibili sul tuo account; non occorre inserire una chiave API. [Guida all'assistente](ASSISTANT.md).
-
-Scegli il programma completo o la selezione, scrivi la richiesta e premi **Invia**. Il confronto mostra originale e proposta; **Applica al programma** esegue una sola modifica annullabile e aggiorna la simulazione. File e trasmissione alla CNC restano comandi espliciti. Le proposte vengono rifiutate se il documento originale è stato chiuso o modificato nel frattempo.
+Applicazione nativa in C#/.NET 10 e WPF, con editor AvalonEdit e porte COM gestite da Windows. Funziona offline; l'installer comprende il runtime .NET. La versione web resta disponibile allo stesso indirizzo.
 
 ## Installazione e blocco di Windows 11
 
 La versione EXE 0.2.2 non è firmata. Su Windows 11 con **Controllo intelligente delle app** attivo, Windows può impedirne completamente l'avvio. Anche lo ZIP contiene un eseguibile non firmato: non costituisce una soluzione al blocco.
 
-Le versioni di prova successive vengono pubblicate solo con un incremento esplicito della versione o una richiesta manuale; restano non firmate e non risolvono il blocco. L’aggiornamento corrente è [Rama Edit 0.2.43](https://github.com/Rama-131/cnc-editor/releases/tag/windows-v0.2.43). Per l'autore privato in Italia è predisposto il [percorso Microsoft Store](store/README.md): serve ancora registrare e verificare l'autore, ottenere l'identità dell'app e completare la certificazione Microsoft. Il pacchetto di sola verifica tecnica non è installabile e non risolve il problema. Nel frattempo rimane disponibile la versione web.
+Le versioni di prova successive vengono pubblicate solo con un incremento esplicito della versione o una richiesta manuale; restano non firmate e non risolvono il blocco. L’aggiornamento corrente è [Rama Edit 0.3.1](https://github.com/Rama-131/cnc-editor/releases/tag/windows-v0.3.1). Per l'autore privato in Italia è predisposto il [percorso Microsoft Store](store/README.md): serve ancora registrare e verificare l'autore, ottenere l'identità dell'app e completare la certificazione Microsoft. Il pacchetto di sola verifica tecnica non è installabile e non risolve il problema. Nel frattempo rimane disponibile la versione web.
 
 ## Funzioni
 
