@@ -53,15 +53,13 @@ jobs:
           dotnet-version: "10.0.x"
       - name: Verifica simulatore, utensili e protocollo seriale C#
         run: dotnet run --project native/RamaEdit.Core.Tests -c Release
-      - name: Verifica accesso ChatGPT e risposte con server simulato
-        run: dotnet run --project native/ChatGptConnectionSmoke -c Release
       - name: Compila applicazione autonoma Windows x64
         run: dotnet publish native/RamaEdit.Windows -c Release -r win-x64 --self-contained true -o native/artifacts/win-x64
       - name: Includi guide di utilizzo
         shell: pwsh
         run: |
           Copy-Item "native/README.md" "native/artifacts/win-x64/LEGGIMI.md"
-          Copy-Item "native/ASSISTANT.md", "native/MILLING.md", "native/FANUC.md" "native/artifacts/win-x64/"
+          Copy-Item "native/MILLING.md", "native/FANUC.md" "native/artifacts/win-x64/"
       - name: Verifica editor e finestre WPF su Windows
         shell: pwsh
         run: |
